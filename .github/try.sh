@@ -40,7 +40,7 @@ send() {
 }
 # where TEXT: the middle of the thing with this text. Looking pauses accessibility services for a moment, so it is only used inside the app
 where() {
-  sh uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+  sh 'rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml' > /dev/null 2>&1 || true
   adb exec-out cat /sdcard/ui.xml | python3 -c '
 import re, sys
 for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
@@ -49,7 +49,7 @@ for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
 }
 tap() {
   local at; for _ in 1 2 3 4; do at=$(where "$1"); [ -z "$at" ] || { sh input tap $at; sleep 1.5; return; }; sleep 1; done
-  no "could not find \"$1\" on the screen"
+  no "could not find \"$1\" on the screen, only: $(adb exec-out cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | head -n 40 | paste -sd'|')"
 }
 # played NAME: something is drawn soon, and is gone again a while later
 played() {
@@ -83,8 +83,10 @@ part = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.c
 open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) + part(b'IDAT', zlib.compress(rows)) + part(b'IEND', b''))
 PNG
 adb push "$out/cloud.png" /sdcard/Download/cloud.png > /dev/null; rm "$out/cloud.png"
-sh am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/cloud.png > /dev/null; sleep 2
-tap 'Add images'; sleep 2; shot 05-picker; tap cloud.png; sleep 3; shot 05-own-picture
+if [ "$api" -ge 30 ]; then sh content call --uri content://media --method scan_volume --arg external_primary > /dev/null
+else sh am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/cloud.png > /dev/null; fi; sleep 2
+tap 'Add images'; sleep 3; shot 05-picker
+sh input tap $((80 * dpi / 160)) $((254 * dpi / 160)); sleep 3; shot 05-own-picture # the first picture in Android's file picker, which has no text to look for
 [ -n "$(where 'Your picture')" ] && ok 'own picture added' || no 'the picture was not added'
 tap Rules; shot 06-rules
 sh settings put system user_rotation 1; sleep 4; shot 07-rules-turned; tap Scenes; sleep 2; shot 08-scenes-turned; sh settings put system user_rotation 0; sleep 3

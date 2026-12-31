@@ -141,6 +141,8 @@ class MainActivity : Activity() {
         if (!Allowed.listening(this)) { say("Allow notification access first"); tab = Tab.SETUP; return page(true) }
         if (!Allowed.notify(this)) return requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 2)
         say("Coming in 5 seconds. Lock the screen or open another app to try it there."); val id = scene.id; val app = applicationContext
+        // with the screen off the processor would sleep too, and the test would come minutes late
+        getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "iris:test").acquire(6000)
         main.postDelayed({
             val n = Notification.Builder(app, Listener.TEST_CHANNEL).setSmallIcon(R.drawable.ic_note).setColor(0xFF4A3FB5.toInt()).setContentTitle("Maya").setContentText("Are you close? We got the table by the window.").setAutoCancel(true)
                 .setContentIntent(PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setTimeoutAfter(60_000).addExtras(Bundle().apply { putString(Listener.TEST_SCENE, id) }).build()
