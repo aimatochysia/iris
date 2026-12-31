@@ -19,15 +19,16 @@ object Minisign {
     }.getOrDefault(false)
 
     private const val COMMENT = "trusted comment: "
-    private val P = BigInteger.TWO.pow(255) - BigInteger.valueOf(19)
-    private val L = BigInteger.TWO.pow(252) + BigInteger("27742317777372353535851937790883648493")
+    private val TWO = BigInteger.valueOf(2) // BigInteger.TWO is only there from Android 13
+    private val P = TWO.pow(255) - BigInteger.valueOf(19)
+    private val L = TWO.pow(252) + BigInteger("27742317777372353535851937790883648493")
     private val D = (BigInteger.valueOf(-121665) * BigInteger.valueOf(121666).modInverse(P)).mod(P)
-    private val I = BigInteger.TWO.modPow((P - BigInteger.ONE) / BigInteger.valueOf(4), P)
+    private val I = TWO.modPow((P - BigInteger.ONE) / BigInteger.valueOf(4), P)
 
     private class Pt(val x: BigInteger, val y: BigInteger, val z: BigInteger, val t: BigInteger) {
         operator fun plus(o: Pt): Pt {
             val a = ((y - x) * (o.y - o.x)).mod(P); val b = ((y + x) * (o.y + o.x)).mod(P)
-            val c = (BigInteger.TWO * t * o.t * D).mod(P); val d = (BigInteger.TWO * z * o.z).mod(P)
+            val c = (TWO * t * o.t * D).mod(P); val d = (TWO * z * o.z).mod(P)
             val e = b - a; val f = d - c; val g = d + c; val h = b + a
             return Pt((e * f).mod(P), (g * h).mod(P), (f * g).mod(P), (e * h).mod(P))
         }
