@@ -60,7 +60,7 @@ jobs:
         if: always()
         with: { name: "${{ matrix.name }}", path: shots }
       - name: Contact sheet (temporary, while the app is being built)
-        if: always()
+        if: always() && hashFiles('shots/*.png') != ''
         run: |
           python3 -m pip install -q --break-system-packages pillow
           python3 - <<'PY'

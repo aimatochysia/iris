@@ -7,6 +7,7 @@ apk=$1 out=$2 api=$3 w=$4 h=$5 dpi=$6
 id=io.github.aimatochysia.iris bad=0
 mkdir -p "$out"
 sdk=$ANDROID_HOME; export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
+export ANDROID_AVD_HOME=$(mktemp -d) # avdmanager and the emulator look in different places by default
 
 image="system-images;android-$api;google_apis;x86_64"
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
@@ -14,10 +15,14 @@ sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
 (yes || true) | sdkmanager --licenses > /dev/null 2>&1 || true
 sdkmanager "$image" emulator platform-tools > /dev/null
 echo no | avdmanager create avd -n try -k "$image" --force > /dev/null
-avd=$(find "$HOME" -maxdepth 5 -type d -name try.avd | head -1)
-printf 'hw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=%s\nhw.ramSize=3072\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' "$w" "$h" "$dpi" >> "$avd/config.ini"
+printf 'hw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=%s\nhw.ramSize=3072\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' "$w" "$h" "$dpi" >> "$ANDROID_AVD_HOME/try.avd/config.ini"
 emulator -avd try -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$out/emulator.txt" 2>&1 &
-timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+emulator=$!
+for i in $(seq 100); do
+  [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" != 1 ] || break
+  kill -0 $emulator 2> /dev/null && [ "$i" != 100 ] || { echo "::error::The emulator did not start"; tail -n 30 "$out/emulator.txt"; exit 1; }
+  sleep 3
+done
 sleep 10
 
 sh() { adb shell "$@" < /dev/null; }
