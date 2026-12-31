@@ -116,7 +116,7 @@ class Kit(private val c: Context, val look: Look) {
     private fun shape(color: Int, r: Float, line: Int = 0) = GradientDrawable().apply { setColor(color); cornerRadius = dp(1) * r; if (line != 0) setStroke(dp(1), line) }
     fun touch(bg: Drawable, r: Float): Drawable = RippleDrawable(ColorStateList.valueOf(0x33888888), bg, shape(-1, r))
     fun column() = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-    fun row(gapless: Boolean = false) = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = gapless }
+    fun row() = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = false }
     fun text(s: String, size: Float = 16f, color: Int = look.ink, bold: Boolean = false) = TextView(c).apply { text = s; textSize = size; setTextColor(color); if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setLineSpacing(0f, 1.12f) }
     fun title(s: String) = text(s, 24f, bold = true).apply { isAccessibilityHeading = true }
     fun head(s: String) = text(s, 18f, bold = true).apply { setPadding(0, dp(22), 0, dp(8)); isAccessibilityHeading = true }

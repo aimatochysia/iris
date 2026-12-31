@@ -25,7 +25,8 @@ object Updates {
     /** [force] is the button under Setup: it ignores the daily limit and a skipped version. */
     fun check(force: Boolean, then: (Release?, String?) -> Unit) {
         val now = System.currentTimeMillis()
-        if (!force && (!Store.updates || !possible || now - Store.checked < DAY)) return
+        // 0.0.0 is a build from a branch, so every release is newer and it would ask each time
+        if (!force && (!Store.updates || !possible || now - Store.checked < DAY || BuildConfig.VERSION_NAME == "0.0.0")) return
         thread(name = "iris-update") {
             val r = runCatching { parse(String(open("https://api.github.com/repos/${BuildConfig.REPO}/releases/latest").inputStream.use { it.readNBytesCompat(2 shl 20) })) }
             main.post {

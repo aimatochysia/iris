@@ -31,25 +31,32 @@ ok() { echo "ok    $1"; }
 no() { echo "::error::$1"; bad=1; }
 drawing() { sh dumpsys window windows | grep -cE 'Window #[0-9]+ Window\{[0-9a-f]+ u0 Iris\}' || true; }
 awake() { sh dumpsys power | grep -oE 'mWakefulness=[A-Za-z]+' | cut -d= -f2; }
-notify() { sh "cmd notification post -S bigtext -t '$2' '$1' '$3'" > /dev/null; }
-# taps the thing with this text; looking the text up pauses accessibility services for a moment, so it is only used inside the app
-tap() {
-  local at; for _ in 1 2 3; do
-    sh uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
-    at=$(adb exec-out cat /sdcard/ui.xml | python3 -c '
-import re,sys
-want=sys.argv[1]
-for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
-    if f"text=\"{want}\"" in n or f"content-desc=\"{want}\"" in n:
-        a,b,c,d=map(int,re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"",n).groups()); print((a+c)//2,(b+d)//2); break' "$1") || true
-    [ -n "$at" ] && { sh input tap $at; sleep 1.5; return; }; sleep 1
-  done; no "could not find \"$1\" on the screen"
+# send TITLE TEXT [KEY...]: a notification, after pressing these keys. Android 9 can't post one from the shell, so there the app's own test button does it
+send() {
+  local title=$1 text=$2 key; shift 2
+  if [ "$api" -lt 29 ]; then sh am start -n "$id/$id.MainActivity" > /dev/null; sleep 1; tap 'Test in 5 seconds'; fi
+  for key in "$@"; do sh input keyevent "$key"; sleep 1; done
+  [ "$api" -lt 29 ] || { sleep 2; sh "cmd notification post -S bigtext -t '$title' 't$RANDOM' '$text'" > /dev/null; }
 }
-# played NAME: something is drawn soon after a notification, and is gone again a while later
+# where TEXT: the middle of the thing with this text. Looking pauses accessibility services for a moment, so it is only used inside the app
+where() {
+  sh uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 || true
+  adb exec-out cat /sdcard/ui.xml | python3 -c '
+import re, sys
+for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
+    if f"text=\"{sys.argv[1]}\"" in n or f"content-desc=\"{sys.argv[1]}\"" in n:
+        a, b, c, d = map(int, re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", n).groups()); print((a + c) // 2, (b + d) // 2); break' "$1" || true
+}
+tap() {
+  local at; for _ in 1 2 3 4; do at=$(where "$1"); [ -z "$at" ] || { sh input tap $at; sleep 1.5; return; }; sleep 1; done
+  no "could not find \"$1\" on the screen"
+}
+# played NAME: something is drawn soon, and is gone again a while later
 played() {
-  sleep 2.5; shot "$1"; local n; n=$(drawing)
-  if [ "$n" -gt 0 ]; then ok "$1: drawn ($n windows)"; else no "$1: nothing was drawn"; fi
-  sleep 14; n=$(drawing); if [ "$n" = 0 ]; then ok "$1: gone again"; else no "$1: still on the screen after 16 seconds"; fi
+  local i n=0; for i in $(seq 20); do n=$(drawing); [ "$n" = 0 ] || break; sleep .5; done
+  if [ "$n" = 0 ]; then no "$1: nothing was drawn"; shot "$1"; return; fi
+  sleep 2; shot "$1"; ok "$1: drawn"
+  for i in $(seq 30); do n=$(drawing); [ "$n" != 0 ] || { ok "$1: gone again"; return; }; sleep .5; done; no "$1: still on the screen"
 }
 
 adb install -r "$apk" > /dev/null
@@ -65,26 +72,39 @@ sh dumpsys deviceidle whitelist "+$id" > /dev/null
 tap Setup; shot 02-setup
 tap 'Silence them'; [ "$(sh settings get global heads_up_notifications_enabled)" = 0 ] && ok 'stock pop-ups are off' || no 'stock pop-ups stayed on'
 tap Scenes; sleep 3; shot 03-scenes
-tap Edit; shot 04-edit; sh input swipe $((w * 3 / 4)) $((h * 9 / 10)) $((w * 3 / 4)) $((h * 11 / 20)) 300; sleep 1; shot 05-edit-more
+tap Edit; shot 04-edit; tap 'Add a layer'; tap 'Surprise me'; tap Undo; tap Undo
+sh input swipe $((w * 3 / 4)) $((h * 9 / 10)) $((w * 3 / 4)) $((h * 11 / 20)) 300; sleep 1; shot 05-edit-more
+# a picture of the user's own: a red ring on a see-through ground
+python3 - "$out/cloud.png" << 'PNG'
+import struct, sys, zlib
+w, h = 400, 300; ring = lambda x, y: 60 ** 2 < (x - 200) ** 2 + (y - 150) ** 2 < 110 ** 2
+rows = b''.join(b'\0' + b''.join(b'\xff\x30\x30\xff' if ring(x, y) else bytes(4) for x in range(w)) for y in range(h))
+part = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+open(sys.argv[1], 'wb').write(b'\x89PNG\r\n\x1a\n' + part(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 6, 0, 0, 0)) + part(b'IDAT', zlib.compress(rows)) + part(b'IEND', b''))
+PNG
+adb push "$out/cloud.png" /sdcard/Download/cloud.png > /dev/null; rm "$out/cloud.png"
+sh am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/cloud.png > /dev/null; sleep 2
+tap 'Add images'; sleep 2; shot 05-picker; tap cloud.png; sleep 3; shot 05-own-picture
+[ -n "$(where 'Your picture')" ] && ok 'own picture added' || no 'the picture was not added'
 tap Rules; shot 06-rules
 sh settings put system user_rotation 1; sleep 4; shot 07-rules-turned; tap Scenes; sleep 2; shot 08-scenes-turned; sh settings put system user_rotation 0; sleep 3
 
 sh input keyevent KEYCODE_HOME; sleep 4 # the accessibility service comes back after the lookups above
-notify a Maya 'Are you close? We got the table by the window.'; played 10-home
-notify b Office 'This is urgent, please call'; played 11-urgent
-sh settings put system user_rotation 1; sleep 3; notify c Leo 'See you at eight'; played 12-turned; sh settings put system user_rotation 0; sleep 2
-notify d Ana 'Turning while it plays'; sleep 1.5; sh settings put system user_rotation 1; sleep 2; shot 13-turned-while-playing; sleep 14; sh settings put system user_rotation 0; sleep 2
-
-sh locksettings set-pin 1234 > /dev/null; sh input keyevent KEYCODE_SLEEP; sleep 2; sh input keyevent KEYCODE_WAKEUP; sleep 2
-notify e Maya 'A secret on the lock screen'; played 14-locked
+send Maya 'Are you close? We got the table by the window.' KEYCODE_HOME; played 10-home
+if [ "$api" -ge 29 ]; then
+  send Office 'This is urgent, please call'; played 11-urgent
+  sh settings put system user_rotation 1; sleep 3; send Leo 'See you at eight'; played 12-turned; sh settings put system user_rotation 0; sleep 2
+  send Ana 'Turning while it plays'; sleep 2; sh settings put system user_rotation 1; played 13-turned-while-playing; sh settings put system user_rotation 0; sleep 2
+fi
+sh locksettings set-pin 1234 > /dev/null
+send Maya 'A secret on the lock screen' KEYCODE_SLEEP KEYCODE_WAKEUP; played 14-locked
 if [ "$w" -lt "$h" ]; then # off by default on tablets
-  sh input keyevent KEYCODE_SLEEP; sleep 3; echo "before: $(awake)"
-  notify f Maya 'With the screen off'; played 15-screen-off
+  sh input keyevent KEYCODE_WAKEUP; sh locksettings clear --old 1234 > /dev/null; sh input keyevent KEYCODE_MENU; sleep 2
+  send Maya 'With the screen off' KEYCODE_SLEEP; played 15-screen-off
   sleep 2; now=$(awake); [ "$now" = Awake ] && no 'the screen stayed on after a screen-off effect' || ok "screen off again: $now"
 fi
-sh input keyevent KEYCODE_WAKEUP; sh locksettings clear --old 1234 > /dev/null; sh input keyevent KEYCODE_MENU; sleep 1
 
-sh dumpsys meminfo "$id" > "$out/memory.txt" || true
+sh dumpsys meminfo "$id" > "$out/memory.txt" || true; grep -m1 -E 'TOTAL( PSS)?:? ' "$out/memory.txt" || true
 adb logcat -d > "$out/logcat.txt"
 if grep -A 25 -E "FATAL EXCEPTION|ANR in $id" "$out/logcat.txt" | grep -q "$id"; then grep -A 25 -E "FATAL EXCEPTION|ANR in $id" "$out/logcat.txt" | head -60; no 'the app crashed'; else ok 'no crash'; fi
 grep -E ' [EWI] Iris ' "$out/logcat.txt" | sort | uniq -c | head -30 || true

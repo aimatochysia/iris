@@ -82,9 +82,6 @@ object Gl {
 
     fun replay(show: Show, scene: Scene = show.scene) = handler.post { show.scene = scene; show.seed = (Math.random() * 1_000_000).toInt(); show.start = 0; show.done = false; tick() }
 
-    /** Loads a scene's pictures ahead of time. */
-    fun warm(scene: Scene, pkg: String?, shortSide: Int) = handler.post { if (ready()) { scene.layers.toList().forEach { runCatching { texture(it, pkg, shortSide) } }; cool() } }
-
     /** Draws one still, for the scene list. */
     fun still(scene: Scene, w: Int, h: Int, dp: Float, then: (Bitmap?) -> Unit) = handler.post {
         then(if (!ready()) null else runCatching {
