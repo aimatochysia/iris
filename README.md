@@ -32,7 +32,7 @@ adb shell settings put global heads_up_notifications_enabled 1
 When you open Iris, it looks at the releases page at most once a day, and it asks before it downloads anything. It installs an update only if the project's key signed it. To check a download yourself:
 
 ```
-minisign -Vm iris-x.y.z.apk -P RWTs2nETeXj1gJJRnaUVod8kU/rRXbIRQhc/xidFWmDVLFuF9DDaN44Z
+minisign -Vm iris-x.y.z.apk -P RWRysl54DfZsg3YVFc1qVRbIB6wTVO+1H+9ihj7aARVj+tteWUg8ywlZ
 ```
 
 ### Privacy
