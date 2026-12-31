@@ -123,7 +123,8 @@ sh locksettings set-pin 1234 > /dev/null
 send Maya 'A secret on the lock screen' KEYCODE_SLEEP KEYCODE_WAKEUP; played 15-locked
 
 sh dumpsys meminfo "$id" > "$out/memory.txt" || true; grep -m1 -E 'TOTAL( PSS)?:? ' "$out/memory.txt" || true
-adb logcat -d > "$out/logcat.txt"
+# the connection for the log is sometimes cut halfway, and half a log could hide a crash
+read=; for _ in 1 2 3; do if adb logcat -d > "$out/logcat.txt"; then read=1; break; fi; sleep 2; done; [ -n "$read" ] || no 'the log could not be read'
 if grep -A 25 -E "FATAL EXCEPTION|ANR in $id" "$out/logcat.txt" | grep -q "$id"; then grep -A 25 -E "FATAL EXCEPTION|ANR in $id" "$out/logcat.txt" | head -60; no 'the app crashed'; else ok 'no crash'; fi
 grep -E ' [EWI] Iris ' "$out/logcat.txt" | sort | uniq -c | head -30 || true
 adb emu kill > /dev/null 2>&1 || true
