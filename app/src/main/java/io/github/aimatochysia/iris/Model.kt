@@ -91,7 +91,7 @@ enum class Test(val label: String) { WORD("Message has"), PERSON("Is from"), APP
 /** [to] is a scene id, [ANY] for a random scene or [NONE] for no effect. */
 data class Rule(var test: Test, var value: String, var to: String)
 /** From [start] minutes after midnight until the next band starts. */
-data class Band(var start: Int, var to: String)
+data class Band(var start: Int, var to: String) { val clock get() = "%02d:%02d".format(start / 60, start % 60) }
 const val ANY = "any"
 const val NONE = "none"
 
@@ -110,6 +110,18 @@ fun choose(rules: List<Rule>, bands: List<Band>, pkg: String, title: String, tex
     val sorted = bands.sortedBy { it.start }
     val b = sorted.lastOrNull { it.start <= minute } ?: sorted.lastOrNull() ?: return Pick(ANY, "No rule")
     return Pick(b.to, "It is %02d:%02d".format(minute / 60, minute % 60))
+}
+
+/** When this scene plays, in words. */
+fun timesOf(id: String, rules: List<Rule>, bands: List<Band>): String {
+    val special = rules.filter { it.value.isNotBlank() }; val from = bands.filter { it.to == id }.sortedBy { it.start }.map { it.clock }
+    return when {
+        from.size == bands.size && from.isNotEmpty() -> if (special.isEmpty()) "Plays for all notifications" else "Plays for all, except special cases"
+        from.isNotEmpty() -> "Plays from " + from.joinToString(" and ")
+        special.any { it.to == id } -> "Plays for a special case"
+        bands.isEmpty() || bands.any { it.to == ANY } -> "Plays when it is picked at random"
+        else -> "Not used yet"
+    }
 }
 
 /** "v1.10.0" is newer than "1.9.3". Anything that isn't three numbers is never newer. */

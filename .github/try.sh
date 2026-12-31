@@ -45,7 +45,7 @@ where() {
   adb exec-out cat /sdcard/ui.xml | python3 -c '
 import re, sys
 for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
-    if f"text=\"{sys.argv[1]}\"" in n or f"content-desc=\"{sys.argv[1]}\"" in n:
+    if any(f"{k}=\"{t}\"" in n for k in ("text", "content-desc") for t in (sys.argv[1], sys.argv[1].upper())): # buttons in dialogs are in capitals
         a, b, c, d = map(int, re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", n).groups()); print((a + c) // 2, (b + d) // 2); break' "$1" || true
 }
 tap() {
@@ -79,6 +79,10 @@ tap Setup; shot 02-setup
 tap 'Silence them'; [ "$(sh settings get global heads_up_notifications_enabled)" = 0 ] && ok 'stock pop-ups are off' || no 'stock pop-ups stayed on'
 tap Scenes; sleep 3; shot 03-scenes
 tap 'Pixel clouds'; at=$(where 'Play full screen'); sleep 4; sh input tap $at; played 03-pixel-clouds; tap 'Drifting clouds' # the service needs a moment after a lookup
+if [ "$api" -ge 29 ]; then # Android 9 hides dialogs from lookups
+  tap 'Pixel clouds'; tap 'Use for all'; shot 03-use-for-all; tap 'Use it'; shot 03-used
+  [ -n "$(where 'Plays for all, except special cases')" ] && ok 'one scene for all notifications' || no 'the scene was not used for all'; tap 'Drifting clouds'
+fi
 tap Edit; shot 04-edit; reach 'Add a layer'; tap 'Add a layer'; tap 'Surprise me'
 for _ in 1 2 3; do sh input swipe $((w * 3 / 4)) $((h / 2)) $((w * 3 / 4)) $((h * 19 / 20)) 150; done; sleep 1; tap Undo; tap Undo
 [ -n "$(where 'Opacity, 100%')" ] && ok 'scrolling leaves the sliders alone' || no 'scrolling moved a slider'

@@ -60,6 +60,7 @@ class MainActivity : Activity() {
     private var preview: TextureView? = null
     private lateinit var pages: ScrollView
     private lateinit var tabs: LinearLayout
+    private lateinit var bar: LinearLayout
     private lateinit var sceneName: android.widget.TextView
     private val stills = HashMap<String, Bitmap>()
 
@@ -96,6 +97,7 @@ class MainActivity : Activity() {
         val panel = k.column().apply { background = GradientDrawable().apply { setColor(look.panel); val r = k.dp(28).toFloat(); cornerRadii = if (wide) floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r) else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }; clipToOutline = true }
         tabs = k.row().apply { setPadding(k.dp(10), k.dp(10), k.dp(10), k.dp(8)) }; panel.addView(tabs)
         pages = ScrollView(this).apply { isFillViewport = false; clipToPadding = false; setPadding(k.dp(18), k.dp(8), k.dp(18), k.dp(28)) }; panel.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
+        bar = k.row().apply { setPadding(k.dp(18), k.dp(8), k.dp(18), k.dp(10)); setBackgroundColor(look.well) }; panel.addView(bar)
         root.addView(panel, if (wide) LinearLayout.LayoutParams(0, -1, .58f) else LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root); page(true); root.requestApplyInsets()
     }
@@ -157,6 +159,12 @@ class MainActivity : Activity() {
     private fun page(top: Boolean = false) {
         tabs.removeAllViews()
         Tab.entries.forEach { t -> tabs.addView(k.text(t.label, 15f, if (t == tab) look.on else look.sub, true).apply { gravity = Gravity.CENTER; minHeight = k.dp(48); isSelected = t == tab; background = k.touch(round(if (t == tab) look.pick else 0, 18f), 18f); setOnClickListener { tab = t; page(true) } }, LinearLayout.LayoutParams(0, -2, 1f)) }
+        // stays in sight below the scenes, however far down the chosen one is
+        bar.removeAllViews(); bar.visibility = if (tab == Tab.SCENES) View.VISIBLE else View.GONE
+        if (tab == Tab.SCENES) {
+            bar.addView(k.column().apply { addView(k.text(scene.name, 15f, bold = true)); addView(k.text(timesOf(scene.id, Store.rules, Store.bands), 14f, look.sub)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = k.dp(10) })
+            if (Store.bands.any { it.to != scene.id }) bar.addView(k.button("Use for all", true) { useForAll(scene) })
+        }
         val y = pages.scrollY; pages.removeAllViews()
         pages.addView(when (tab) { Tab.SCENES -> scenes(); Tab.EDIT -> edit(); Tab.RULES -> rules(); Tab.SETUP -> setup() }); pages.post { pages.scrollTo(0, if (top) 0 else y) }
     }
@@ -167,7 +175,7 @@ class MainActivity : Activity() {
     private fun changed() { mark(); page(); play() }
 
     private fun scenes(): View = k.column().apply {
-        addView(k.title("Scenes")); addView(k.text("Tap one to play it. Change it under Edit.", 15f, look.sub))
+        addView(k.title("Scenes")); addView(k.text("Tap one to play it. Change it under Edit, and choose when it plays under Rules.", 15f, look.sub))
         val grid = Flow(context, k.dp(12), k.dp(104))
         Store.scenes.forEach { s ->
             grid.addView(k.column().apply {
@@ -188,6 +196,10 @@ class MainActivity : Activity() {
     private fun select(s: Scene) { mark(); scene = s; layerAt = 0; undo.clear(); last = snapshot(); play() }
     private fun menu(s: Scene) = pickOne(s.name, listOf("Duplicate", "Copy settings", "Delete")) { i ->
         when (i) { 0 -> { val c = s.copy().also { it.name = s.name + " copy" }; Store.scenes.add(Store.scenes.indexOf(s) + 1, c); select(c) }; 1 -> copy(s); 2 -> delete(s) }; Store.save(); page()
+    }
+    private fun useForAll(s: Scene) {
+        fun go() { Store.bands.clear(); Store.bands += Band(0, s.id); Store.save(); page() }
+        if (Store.bands.size < 2) go() else ask("Play “${s.name}” for all notifications? This replaces your times of day." + if (Store.rules.any { it.value.isNotBlank() }) " The special cases under Rules still come first." else "", "Use it", ::go)
     }
     private fun delete(s: Scene) { if (Store.scenes.size == 1) return say("Keep at least one scene"); Store.scenes.remove(s); if (scene === s) select(Store.scenes.first()) }
     private fun copy(s: Scene) { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Iris scene", s.json().toString(1))); say("Copied") }
@@ -298,8 +310,8 @@ class MainActivity : Activity() {
         add(k.button("Add a rule", true) { Store.rules += Rule(Test.APP, "", ANY); Store.save(); page() }, w = -2, top = 10)
         add(k.head("By time of day")); Store.bands.sortBy { it.start }
         Store.bands.forEachIndexed { i, b ->
-            val r = k.row(); add(r, top = 8); val t = "%02d:%02d".format(b.start / 60, b.start % 60)
-            r.addView(k.choice("From", t) { TimePickerDialog(context, { _, h, mi -> b.start = h * 60 + mi; Store.save(); page() }, b.start / 60, b.start % 60, true).show() })
+            val r = k.row(); add(r, top = 8); val t = b.clock
+            if (Store.bands.size > 1) r.addView(k.choice("From", t) { TimePickerDialog(context, { _, h, mi -> b.start = h * 60 + mi; Store.save(); page() }, b.start / 60, b.start % 60, true).show() }) else r.addView(k.text("All day", 16f))
             r.addView(k.choice("Plays", Store.nameOf(b.to)) { pickScene { b.to = it; Store.save(); page() } }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = k.dp(8) })
             if (Store.bands.size > 1) r.addView(k.text("✕", 18f).apply { gravity = Gravity.CENTER; contentDescription = "Remove $t"; setOnClickListener { Store.bands.removeAt(i); Store.save(); page() } }, LinearLayout.LayoutParams(k.dp(48), k.dp(48)))
         }

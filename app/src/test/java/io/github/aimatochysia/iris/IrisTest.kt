@@ -48,6 +48,13 @@ class IrisTest {
     }
     @T(expected = IllegalArgumentException::class) fun `text that isn't a scene is refused`() { Scene.of(JSONObject("{}")) }
 
+    @T fun `a scene says when it plays`() {
+        val word = listOf(Rule(Test.WORD, "urgent", "storm")); val empty = listOf(Rule(Test.APP, "", "storm")); val day = listOf(Band(17 * 60, "a"), Band(6 * 60, "a"), Band(720, "b"))
+        assertEquals("Plays from 06:00 and 17:00", timesOf("a", word, day)); assertEquals("Plays for a special case", timesOf("storm", word, day)); assertEquals("Not used yet", timesOf("storm", empty, day))
+        assertEquals("Plays for all notifications", timesOf("a", empty, listOf(Band(0, "a")))); assertEquals("Plays for all, except special cases", timesOf("a", word, listOf(Band(0, "a"))))
+        assertEquals("Plays when it is picked at random", timesOf("c", word, day + Band(0, ANY)))
+    }
+
     @T fun `versions compare by number`() {
         assertTrue(newer("v1.10.0", "1.9.3")); assertTrue(newer("0.1.1", "0.1.0")); assertFalse(newer("v1.0.0", "1.0.0")); assertFalse(newer("0.9.9", "1.0.0")); assertFalse(newer("nightly", "1.0.0"))
     }
