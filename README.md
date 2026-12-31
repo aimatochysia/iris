@@ -2,8 +2,8 @@
 
 Notification effects for Android, drawn by its own engine: clouds, rain, bubbles, sparkles, or your own pictures, in any direction, as many layers as you like.
 
-- **Your pictures.** Use emojis or add transparent PNGs. Each layer picks from its pictures at random and gives every one its own size, speed and place.
-- **Several effects at once.** A scene is a stack of layers. Each layer has its own pictures, movement, direction, amount, easing, colour and start.
+- **Your pictures.** Use emojis or add transparent PNGs. Each layer picks from its pictures at random and gives every one its own size, speed, opacity and place. Pixel art stays sharp at any size.
+- **Several effects at once.** A scene is a stack of layers. Each layer has its own pictures, movement, direction, amount, easing, colour and start. Speed, opacity and how unevenly pictures start and end can also be set for the whole scene.
 - **The right scene at the right time.** Rules choose by word, person or app, and otherwise by time of day.
 - **Everywhere.** Over any app, on the lock screen and with the screen off, on phones and tablets, upright or sideways.
 
@@ -29,7 +29,7 @@ adb shell settings put global heads_up_notifications_enabled 1
 
 ### Updates
 
-Iris looks at the releases page once a day while you use it and asks before it downloads anything. It installs an update only if the project's key signed it. To check a download yourself:
+When you open Iris, it looks at the releases page at most once a day, and it asks before it downloads anything. It installs an update only if the project's key signed it. To check a download yourself:
 
 ```
 minisign -Vm iris-x.y.z.apk -P RWTs2nETeXj1gJJRnaUVod8kU/rRXbIRQhc/xidFWmDVLFuF9DDaN44Z

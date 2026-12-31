@@ -1,0 +1,81 @@
+name: Release
+# Every change that reaches main becomes a new version (0.1.0, 0.1.1, ...).
+# To choose a bigger step, run this by hand: Actions > Release > Run workflow.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', '.github/workflows/ci.yml', '.github/try.sh']
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version goes up
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+permissions:
+  contents: write
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Choose the next version
+        id: next
+        run: .github/next-version.sh "${{ inputs.bump || 'patch' }}" "$RUNNER_TEMP/notes.md" >> "$GITHUB_OUTPUT"
+
+      - name: Unpack the keys
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MINISIGN: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          for n in KEYSTORE KEYSTORE_PASSWORD ALIAS MINISIGN MINISIGN_PASSWORD; do
+            [ -n "${!n}" ] || { echo "::error::The secret behind $n is missing. See 'Release keys' in README.md."; exit 1; }
+          done
+          umask 077
+          printf '%s' "$KEYSTORE" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/iris.p12"
+          printf '%s\n' "$MINISIGN" | tr -d '\r' > "$RUNNER_TEMP/iris.key"
+          keytool -list -keystore "$RUNNER_TEMP/iris.p12" -storepass:env KEYSTORE_PASSWORD -alias "$ALIAS" > /dev/null \
+            || { echo "::error::The keystore can't be opened with this password and alias."; exit 1; }
+
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - name: Test and build
+        env:
+          IRIS_KEYSTORE: ${{ runner.temp }}/iris.p12
+          IRIS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          IRIS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease -PirisVersion=${{ steps.next.outputs.version }}
+
+      - name: Sign and check
+        id: sign
+        env:
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          apk="$RUNNER_TEMP/iris-${{ steps.next.outputs.version }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          signer=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$apk")
+          echo "$signer"
+          if grep -q 'Android Debug' <<< "$signer"; then echo "::error::The app was signed with the debug key."; exit 1; fi
+          .github/minisign.sh "$RUNNER_TEMP"
+          printf '%s\n' "$MINISIGN_PASSWORD" | "$RUNNER_TEMP/minisign" -S -s "$RUNNER_TEMP/iris.key" -x "$apk.minisig" -t "$(basename "$apk")" -m "$apk"
+          "$RUNNER_TEMP/minisign" -V -P "$(sed -n 's/^irisMinisignKey=//p' gradle.properties)" -x "$apk.minisig" -m "$apk" \
+            || { echo "::error::MINISIGN_SECRET_KEY doesn't belong to irisMinisignKey in gradle.properties, so installed apps would refuse this update."; exit 1; }
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        run: gh release create "v${{ steps.next.outputs.version }}" "${{ steps.sign.outputs.apk }}" "${{ steps.sign.outputs.apk }}.minisig" --target "$GITHUB_SHA" --title "Iris ${{ steps.next.outputs.version }}" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Remove the keys
+        if: always()
+        run: rm -f "$RUNNER_TEMP/iris.p12" "$RUNNER_TEMP/iris.key"
