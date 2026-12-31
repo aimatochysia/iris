@@ -112,3 +112,10 @@ fun newer(tag: String, current: String): Boolean {
     for (i in 0..2) if (a[i] != b[i]) return a[i] > b[i]
     return false
 }
+
+/** Pixel art has few colours and no soft edges. It is enlarged dot by dot, because smoothing would blur it. */
+fun pixelArt(pixels: IntArray): Boolean {
+    val colours = HashSet<Int>()
+    for (p in pixels) { val a = p ushr 24; if (a == 0) continue; if (a != 255) return false; if (colours.add(p) && colours.size > 64) return false }
+    return colours.isNotEmpty()
+}

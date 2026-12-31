@@ -2,7 +2,7 @@
 
 Notification effects for Android, drawn by its own engine: clouds, rain, bubbles, sparkles, or your own pictures, in any direction, as many layers as you like.
 
-- **Your pictures.** Use emojis or add transparent PNGs. Each layer picks from its pictures at random and gives every one its own size, speed and place.
+- **Your pictures.** Use emojis or add transparent PNGs. Each layer picks from its pictures at random and gives every one its own size, speed and place. Pixel art stays sharp at any size.
 - **Several effects at once.** A scene is a stack of layers. Each layer has its own pictures, movement, direction, amount, easing, colour and start.
 - **The right scene at the right time.** Rules choose by word, person or app, and otherwise by time of day.
 - **Everywhere.** Over any app, on the lock screen and with the screen off, on phones and tablets, upright or sideways.

@@ -228,11 +228,11 @@ class MainActivity : Activity() {
         val emo = field("", "Any emoji") {}; row.addView(emo, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = k.dp(8) })
         emo.setOnEditorActionListener { v, _, _ -> val got = emojis(v.text.toString()); if (got.isNotEmpty()) { l.pics = (l.pics + got).distinct().take(MAX_PICS); changed() }; true }
         val pics = Flow(context, k.dp(8), k.dp(58)); add(pics, top = 10); val cell = k.dp(52)
-        (Pics.imports() + APP_ICON + (l.pics.filter { !Pics.isImport(it) && it != APP_ICON } + EMOJI.filter(Pics::has)).distinct()).forEach { id ->
+        (Pics.imports() + APP_ICON + (l.pics.filter { !Pics.isImage(it) && it != APP_ICON } + EMOJI.filter(Pics::has)).distinct() + ART).forEach { id ->
             val on = id in l.pics
             pics.addView(ImageView(context).apply {
                 background = round(look.tile, 14f); if (on) foreground = round(0, 14f).apply { setStroke(k.dp(3), look.pick) }; setPadding(k.dp(6), k.dp(6), k.dp(6), k.dp(6)); minimumHeight = k.dp(58); alpha = if (on) 1f else .7f
-                contentDescription = when { id == APP_ICON -> "Icon of the app"; Pics.isImport(id) -> "Your picture"; else -> id }; isSelected = on
+                contentDescription = when { id == APP_ICON -> "Icon of the app"; Pics.isImport(id) -> "Your picture"; Pics.isImage(id) -> id.drop(4).replace('-', ' '); else -> id }; isSelected = on
                 Pics.square(id, packageName, cell)?.let { setImageBitmap(it.first) }
                 setOnClickListener { if (!on && l.pics.size >= MAX_PICS) say("$MAX_PICS pictures is the most") else if (on && l.pics.size == 1) say("A layer needs at least one picture") else { l.pics = if (on) l.pics - id else l.pics + id; changed() } }
                 if (Pics.isImport(id)) setOnLongClickListener { ask("Remove this picture from Iris?", "Remove") { Store.scenes.forEach { sc -> sc.layers.forEach { x -> if (id in x.pics) x.pics = (x.pics - id).ifEmpty { listOf("☁️") } } }; Pics.remove(id); Gl.forget(); changed() }; true }
@@ -270,7 +270,7 @@ class MainActivity : Activity() {
         val s = r(4.0, 40.0)
         l.motion = Motion.entries.random(); l.dir = r(0.0, 359.0).roundToInt().toFloat(); l.count = r(6.0, if (s > 20) 18.0 else 80.0).roundToInt(); l.sizeMin = (s * .5f).roundToInt().toFloat(); l.sizeMax = (s * r(1.0, 1.8)).roundToInt().toFloat()
         l.speedMin = (r(.4, 1.0) * 10).roundToInt() / 10f; l.speedMax = (r(1.0, 2.4) * 10).roundToInt() / 10f; l.sway = r(0.0, 1.2); l.spin = if (Math.random() < .5) 0f else r(.1, 1.0); l.reverse = Math.random() < .5; l.vary = if (Math.random() < .5) 0f else r(5.0, 40.0); l.linger = r(0.0, 1.0)
-        if (l.pics.none(Pics::isImport)) l.pics = EMOJI.filter(Pics::has).shuffled().take(2)
+        if (l.pics.none(Pics::isImage)) l.pics = EMOJI.filter(Pics::has).shuffled().take(2)
     }
     private fun emojis(s: String): List<String> {
         val it = android.icu.text.BreakIterator.getCharacterInstance(); it.setText(s); val out = mutableListOf<String>(); var a = it.first(); var b = it.next()
@@ -367,7 +367,7 @@ class MainActivity : Activity() {
         say("Adding ${uris.size}…")
         thread {
             val got = uris.take(MAX_PICS).map { u -> runCatching { Pics.add(u) } }; val ids = got.mapNotNull { it.getOrNull() }
-            main.post { if (ids.isNotEmpty()) { l.pics = ((if (l.pics.any(Pics::isImport)) l.pics else emptyList()) + ids).take(MAX_PICS); if (!isDestroyed) changed() else Store.save() }; if (ids.size < got.size && !isDestroyed) say("${got.size - ids.size} could not be read") }
+            main.post { if (ids.isNotEmpty()) { l.pics = ((if (l.pics.any(Pics::isImage)) l.pics else emptyList()) + ids).take(MAX_PICS); if (!isDestroyed) changed() else Store.save() }; if (ids.size < got.size && !isDestroyed) say("${got.size - ids.size} could not be read") }
         }
     }
 }

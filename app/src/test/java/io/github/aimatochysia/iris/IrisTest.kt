@@ -22,6 +22,15 @@ class IrisTest {
     @T fun `no bands plays any scene`() = assertEquals(ANY, choose(emptyList(), emptyList(), "", "", "", 0).to)
 
     @T fun `presets survive saving`() { val p = presets(); assertEquals(p.map { it.json().toString() }, p.map { Scene.of(JSONObject(it.json().toString())).json().toString() }) }
+    @T fun `every built-in picture has a file`() {
+        assertEquals(java.io.File("src/main/assets/art").list()!!.map { "art-" + it.removeSuffix(".png") }.toSet(), ART.toSet())
+        assertTrue(presets().flatMap { it.layers }.flatMap { it.pics }.filter { it.startsWith("art-") }.all { it in ART })
+    }
+    @T fun `pixel art is told from smooth pictures`() {
+        val sky = 0xFFCFF0FF.toInt(); val shade = 0xFFB1DEEC.toInt()
+        assertTrue(pixelArt(intArrayOf(0, sky, shade, sky))); assertFalse(pixelArt(intArrayOf(0, sky, 0x80CFF0FF.toInt())))
+        assertFalse(pixelArt(IntArray(200) { 0xFF000000.toInt() or it })); assertFalse(pixelArt(IntArray(4)))
+    }
     @T fun `preset ids are unique and the default rules point at them`() {
         val ids = presets().map { it.id }; assertEquals(ids.size, ids.toSet().size); assertTrue((presetBands().map { it.to } + presetRules().map { it.to }).all { it in ids })
     }

@@ -10,10 +10,11 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
 import java.io.File
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
-/** Pictures are emojis, drawn by the device's own emoji font, or images the user added. */
+/** Pictures are emojis, drawn by the device's own emoji font, images that come with the app, or images the user added. */
 object Pics {
     private lateinit var app: Context
     private val dir get() = File(app.filesDir, "pics").apply { mkdirs() }
@@ -21,6 +22,8 @@ object Pics {
     fun init(c: Context) { app = c.applicationContext }
 
     fun isImport(id: String) = id.startsWith("pic-")
+    fun isImage(id: String) = isImport(id) || id.startsWith("art-")
+    private fun open(id: String) = if (isImport(id)) file(id).inputStream() else app.assets.open("art/${File(id.removePrefix("art-")).name}.png")
     fun file(id: String) = File(dir, File(id).name + ".png")
     fun imports(): List<String> = dir.listFiles().orEmpty().filter { it.name.startsWith("pic-") }.sortedByDescending { it.lastModified() }.map { it.nameWithoutExtension }
     fun remove(id: String) { if (isImport(id)) file(id).delete() }
@@ -58,11 +61,12 @@ object Pics {
     fun square(id: String, pkg: String?, cell: Int): Triple<Bitmap, Float, Float>? = runCatching {
         val out = Bitmap.createBitmap(cell, cell, Bitmap.Config.ARGB_8888); val c = Canvas(out); val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG); val room = cell - 2f
         when {
-            isImport(id) -> {
-                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(file(id).path, o)
+            isImage(id) -> {
+                val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; open(id).use { BitmapFactory.decodeStream(it, null, o) }
                 if (o.outWidth <= 0) return null
                 o.inJustDecodeBounds = false; o.inSampleSize = 1; while (max(o.outWidth, o.outHeight) / (o.inSampleSize * 2) >= cell) o.inSampleSize *= 2
-                val b = BitmapFactory.decodeFile(file(id).path, o) ?: return null; val k = room / max(b.width, b.height); val w = b.width * k; val h = b.height * k
+                var b = open(id).use { BitmapFactory.decodeStream(it, null, o) } ?: return null; val k = room / max(b.width, b.height); val w = b.width * k; val h = b.height * k
+                if (k > 1 && pixelArt(IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) })) { val n = ceil(k).toInt(); val big = Bitmap.createScaledBitmap(b, b.width * n, b.height * n, false); b.recycle(); b = big }
                 c.drawBitmap(b, null, RectF((cell - w) / 2, (cell - h) / 2, (cell + w) / 2, (cell + h) / 2), p); b.recycle()
                 Triple(out, min(1f, (w + 2) / cell), min(1f, (h + 2) / cell))
             }

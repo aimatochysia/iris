@@ -10,6 +10,11 @@ fun presets(): MutableList<Scene> {
     val pill = Card.PILL; val card = Card.CARD
     return mutableListOf(
         s("clouds", "Drifting clouds", 7f, pill, l("Clouds", DRIFT, "☁️", 11, 22f..78f, 1f..1.5f) { linger = .75f; stagger = .55f; sway = .3f }),
+        s("pixel-clouds", "Pixel clouds", 8f, pill,
+            l("Far", DRIFT, "art-small-cloud-1 art-small-cloud-2 art-small-cloud-3", 16, 6f..10f, .8f..1f) { linger = .6f; stagger = .5f; alpha = .8f },
+            l("Middle", DRIFT, "art-semi-small-cloud-1 art-semi-small-cloud-2", 8, 18f..28f, 1f..1.2f) { linger = .65f; stagger = .5f },
+            l("Near", DRIFT, "art-medium-cloud-1 art-medium-cloud-2", 4, 42f..60f, 1.1f..1.4f) { linger = .7f; stagger = .55f },
+            l("Front", DRIFT, "art-big-cloud", 2, 80f..110f, 1.3f..1.6f) { linger = .7f; stagger = .6f }),
         s("rain", "Rain", 5f, pill, l("Drops", STREAM, "💧", 60, 4f..9f, .8f..1.6f) { dir = 96f; face = true }),
         s("rain-up", "Rain, going up", 5f, pill, l("Drops", STREAM, "💧", 60, 4f..9f, .7f..1.4f) { dir = 270f; face = true }),
         s("bubbles", "Bubbles", 7f, card, l("Bubbles", FLOAT, "🫧", 24, 8f..28f, .8f..1.7f) { dir = 270f; sway = .8f }),
@@ -43,4 +48,6 @@ fun presets(): MutableList<Scene> {
 fun presetBands() = mutableListOf(Band(6 * 60, "clouds"), Band(11 * 60, "bubbles"), Band(17 * 60, "lanterns"), Band(21 * 60, "night"))
 fun presetRules() = mutableListOf(Rule(Test.WORD, "urgent", "storm"))
 
+/** Pictures that come with the app, in assets/art. Pixel art is stored at its real size, one dot per pixel. */
+val ART = listOf("art-big-cloud", "art-medium-cloud-1", "art-medium-cloud-2", "art-semi-small-cloud-1", "art-semi-small-cloud-2", "art-small-cloud-1", "art-small-cloud-2", "art-small-cloud-3")
 val EMOJI = "☁️ ⛅ 🌧️ 🌩️ 💧 💦 🫧 ❄️ ⛄ ⭐ 🌟 ✨ 💫 🌙 ☀️ ⚡ 🔥 🌈 🌸 🌺 🍃 🍂 🍁 🍀 ❤️ 💖 💜 💬 🎈 🎉 🏮 🎵 🔔 🦋 🐟 🐝 👻 🍕 ⚽ 🚀".split(' ')

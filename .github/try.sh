@@ -72,6 +72,7 @@ sh dumpsys deviceidle whitelist "+$id" > /dev/null
 tap Setup; shot 02-setup
 tap 'Silence them'; [ "$(sh settings get global heads_up_notifications_enabled)" = 0 ] && ok 'stock pop-ups are off' || no 'stock pop-ups stayed on'
 tap Scenes; sleep 3; shot 03-scenes
+tap 'Pixel clouds'; at=$(where 'Play full screen'); sleep 4; sh input tap $at; played 03-pixel-clouds; tap 'Drifting clouds' # the service needs a moment after a lookup
 tap Edit; shot 04-edit; tap 'Add a layer'; tap 'Surprise me'; tap Undo; tap Undo
 sh input swipe $((w * 3 / 4)) $((h * 9 / 10)) $((w * 3 / 4)) $((h * 11 / 20)) 300; sleep 1; shot 05-edit-more
 # a picture of the user's own: a red ring on a see-through ground
@@ -106,13 +107,13 @@ if [ "$api" -ge 29 ]; then
   sh settings put system user_rotation 1; sleep 3; send Leo 'See you at eight'; played 12-turned; sh settings put system user_rotation 0; sleep 2
   send Ana 'Turning while it plays'; sleep 2; sh settings put system user_rotation 1; played 13-turned-while-playing; sh settings put system user_rotation 0; sleep 2
 fi
-sh locksettings set-pin 1234 > /dev/null
-send Maya 'A secret on the lock screen' KEYCODE_SLEEP KEYCODE_WAKEUP; played 14-locked
 if [ "$w" -lt "$h" ]; then # off by default on tablets
-  sh locksettings clear --old 1234 > /dev/null; sh input keyevent KEYCODE_WAKEUP; sleep 1; sh wm dismiss-keyguard; sleep 2; shot 15-before
-  send Maya 'With the screen off' KEYCODE_SLEEP; played 15-screen-off
+  send Maya 'With the screen off' KEYCODE_SLEEP; played 14-screen-off
   sleep 2; now=$(awake); [ "$now" = Awake ] && no 'the screen stayed on after a screen-off effect' || ok "screen off again: $now"
+  sh input keyevent KEYCODE_WAKEUP; sleep 1; sh wm dismiss-keyguard; sleep 2
 fi
+sh locksettings set-pin 1234 > /dev/null
+send Maya 'A secret on the lock screen' KEYCODE_SLEEP KEYCODE_WAKEUP; played 15-locked
 
 sh dumpsys meminfo "$id" > "$out/memory.txt" || true; grep -m1 -E 'TOTAL( PSS)?:? ' "$out/memory.txt" || true
 adb logcat -d > "$out/logcat.txt"
