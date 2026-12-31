@@ -56,7 +56,7 @@ class Flow(c: Context, private val gap: Int, private val cell: Int = 0) : ViewGr
 /** A labelled slider with one thumb, or two for a random range. */
 @SuppressLint("ViewConstructor")
 class Slider(c: Context, private val look: Look, private val label: String, private val lo: Float, private val hi: Float, private val step: Float, private val v: FloatArray, private val say: (FloatArray) -> String, private val change: (FloatArray) -> Unit, private val done: () -> Unit) : View(c) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG); private var held = 0; private val d = resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG); private var held = 0; private val d = resources.displayMetrics.density; private val slop = android.view.ViewConfiguration.get(c).scaledTouchSlop; private var downX = 0f; private var dragging = false
     init { isFocusable = true; contentDescription = "$label, ${say(v)}" }
     fun set(x: Float) { v[0] = x; tell() }
     private fun tell() { contentDescription = "$label, ${say(v)}"; invalidate() }
@@ -76,9 +76,11 @@ class Slider(c: Context, private val look: Look, private val label: String, priv
     }
     @SuppressLint("ClickableViewAccessibility") override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { if (e.y < 24 * d) return false; held = if (v.size == 2 && (abs(e.x - x(v[1])) < abs(e.x - x(v[0])) || v[0] == v[1] && e.x > x(v[1]))) 1 else 0; parent.requestDisallowInterceptTouchEvent(true); move(e.x) }
-            MotionEvent.ACTION_MOVE -> move(e.x)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> done()
+            MotionEvent.ACTION_DOWN -> { if (e.y < 24 * d) return false; downX = e.x; dragging = false; held = if (v.size == 2 && (abs(e.x - x(v[1])) < abs(e.x - x(v[0])) || v[0] == v[1] && e.x > x(v[1]))) 1 else 0 }
+            // a finger that goes up or down is scrolling the page, so wait until it goes sideways
+            MotionEvent.ACTION_MOVE -> { if (!dragging && abs(e.x - downX) > slop) { dragging = true; parent.requestDisallowInterceptTouchEvent(true) }; if (dragging) move(e.x) }
+            MotionEvent.ACTION_UP -> { move(e.x); done() }
+            MotionEvent.ACTION_CANCEL -> if (dragging) done()
         }
         return true
     }

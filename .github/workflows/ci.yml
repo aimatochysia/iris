@@ -59,20 +59,3 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: "${{ matrix.name }}", path: shots }
-      - name: Contact sheet (temporary, while the app is being built)
-        if: always() && hashFiles('shots/*.png') != ''
-        run: |
-          python3 -m pip install -q --break-system-packages pillow
-          python3 - <<'PY'
-          import base64, glob, io, math
-          from PIL import Image
-          files = sorted(glob.glob('shots/*.png')); wide = ${{ matrix.width }} > ${{ matrix.height }}
-          W, H = (480, 480) if wide else (300, 650); cols = 4 if wide else 6
-          sheet = Image.new('RGB', (cols * W, math.ceil(len(files) / cols) * H), '#888')
-          for i, f in enumerate(files):
-              im = Image.open(f).convert('RGB'); im.thumbnail((W - 6, H - 6)); sheet.paste(im, (i % cols * W, i // cols * H))
-              print(i, f)
-          b = io.BytesIO(); sheet.save(b, 'WEBP', quality=60)
-          t = base64.b64encode(b.getvalue()).decode()
-          for i in range(0, len(t), 4000): print('SHEET', t[i:i + 4000])
-          PY

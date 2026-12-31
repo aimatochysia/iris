@@ -51,6 +51,11 @@ tap() {
   local at; for _ in 1 2 3 4; do at=$(where "$1"); [ -z "$at" ] || { sh input tap $at; sleep 1.5; return; }; sleep 1; done
   no "could not find \"$1\" on the screen, only: $(adb exec-out cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | head -n 40 | paste -sd'|')"
 }
+# reach TEXT: scrolls down until this is well on the screen
+reach() {
+  local at; for _ in 1 2 3 4 5 6; do at=$(where "$1"); [ -z "$at" ] || [ "${at#* }" -gt $((h * 3 / 4)) ] || return 0
+    sh input swipe $((w * 3 / 4)) $((h * 9 / 10)) $((w * 3 / 4)) $((h * 11 / 20)) 600; sleep 1; done
+}
 # played NAME: something is drawn soon, and is gone again a while later
 played() {
   local i n=0; for i in $(seq 20); do n=$(drawing); [ "$n" = 0 ] || break; sleep .5; done
@@ -73,8 +78,10 @@ tap Setup; shot 02-setup
 tap 'Silence them'; [ "$(sh settings get global heads_up_notifications_enabled)" = 0 ] && ok 'stock pop-ups are off' || no 'stock pop-ups stayed on'
 tap Scenes; sleep 3; shot 03-scenes
 tap 'Pixel clouds'; at=$(where 'Play full screen'); sleep 4; sh input tap $at; played 03-pixel-clouds; tap 'Drifting clouds' # the service needs a moment after a lookup
-tap Edit; shot 04-edit; tap 'Add a layer'; tap 'Surprise me'; tap Undo; tap Undo
-sh input swipe $((w * 3 / 4)) $((h * 9 / 10)) $((w * 3 / 4)) $((h * 11 / 20)) 300; sleep 1; shot 05-edit-more
+tap Edit; shot 04-edit; reach 'Add a layer'; tap 'Add a layer'; tap 'Surprise me'
+for _ in 1 2 3; do sh input swipe $((w * 3 / 4)) $((h / 2)) $((w * 3 / 4)) $((h * 19 / 20)) 150; done; sleep 1; tap Undo; tap Undo
+[ -n "$(where 'Opacity, 100%')" ] && ok 'scrolling leaves the sliders alone' || no 'scrolling moved a slider'
+reach 'Add images'; shot 05-edit-more
 # a picture of the user's own: a red ring on a see-through ground
 python3 - "$out/cloud.png" << 'PNG'
 import struct, sys, zlib
