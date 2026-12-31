@@ -205,7 +205,13 @@ class MainActivity : Activity() {
         val top = Flow(context, k.dp(8)); add(top, top = 8)
         top.addView(k.button("Undo", on = undo.isNotEmpty()) { undo.removeLastOrNull()?.let { u -> val j = JSONObject(u); val back = Scene.of(j.getJSONObject("s")); val at = Store.scenes.indexOf(scene); if (at >= 0) Store.scenes[at] = back; scene = back; layerAt = j.getInt("l"); last = u; Store.save(); page(); play() } })
         top.addView(k.button("Duplicate") { menuDuplicate(s) }); top.addView(k.button("Copy settings") { copy(s) }); top.addView(k.button("Delete") { ask("Delete “${s.name}”?", "Delete") { delete(s); Store.save(); tab = Tab.SCENES; page(true) } })
-        add(slide("Length", 2f, 15f, .5f, floatArrayOf(s.length), { "${it[0]} s" }) { s.length = it[0] }, top = 8)
+        val pc = { v: Float -> "${(v * 100).roundToInt()}%" }; val sec = { v: Float -> String.format(Locale.US, "%.1f s", v) }
+
+        add(k.head("The whole scene")); val all = Flow(context, k.dp(18), k.dp(230)); add(all)
+        all.addView(slide("Length at normal speed", 2f, 15f, .5f, floatArrayOf(s.length), { sec(it[0]) }) { s.length = it[0] })
+        all.addView(slide("Speed", .3f, 3f, .1f, floatArrayOf(s.pace), { String.format(Locale.US, "%.1f×", it[0]) }) { s.pace = it[0] })
+        all.addView(slide("Opacity", .1f, 1f, .05f, floatArrayOf(s.alpha), { pc(it[0]) }) { s.alpha = it[0] })
+        if (s.layers.any { it.motion.travels }) all.addView(slide("Uneven start and end", 0f, 1f, .05f, floatArrayOf(s.uneven), { pc(it[0]) }) { s.uneven = it[0] })
         add(k.text("Message card", 15f)); add(k.choice("Message card", s.card.label) { pickOne("Message card", Card.entries.map { it.label }) { s.card = Card.entries[it]; changed() } }, top = 4)
 
         add(k.head("Layers, all playing together"))
@@ -248,7 +254,6 @@ class MainActivity : Activity() {
         }
         val grid = Flow(context, k.dp(18), k.dp(230)); add(grid, top = 10)
         fun one(t: String, lo: Float, hi: Float, st: Float, v: Float, f: (Float) -> String, set: (Float) -> Unit) = grid.addView(slide(t, lo, hi, st, floatArrayOf(ranged(v, lo, hi)), { f(it[0]) }) { set(it[0]) })
-        val pc = { v: Float -> "${(v * 100).roundToInt()}%" }; val sec = { v: Float -> String.format(Locale.US, "%.1f s", v) }
         one("How many", 1f, 160f, 1f, l.count.toFloat(), { "${it.roundToInt()}" }) { l.count = it.roundToInt() }
         grid.addView(slide("Random size", 2f, 120f, 1f, floatArrayOf(l.sizeMin, l.sizeMax), { "${it[0].roundToInt()} to ${it[1].roundToInt()}% of the screen" }) { l.sizeMin = it[0]; l.sizeMax = it[1] })
         grid.addView(slide("Random speed", .2f, 4f, .1f, floatArrayOf(l.speedMin, l.speedMax), { String.format(Locale.US, "%.1f× to %.1f×", it[0], it[1]) }) { l.speedMin = it[0]; l.speedMax = it[1] })
@@ -256,7 +261,7 @@ class MainActivity : Activity() {
         if (m == Motion.DRIFT) one("Slow down mid-screen", 0f, 1f, .05f, l.linger, pc) { l.linger = it }
         if (m == Motion.DRIFT || m == Motion.EDGE) one(if (m == Motion.EDGE) "Comet tail" else "Spread over time", 0f, 1f, .05f, l.stagger, pc) { l.stagger = it }
         if (m.sways) one("Sway", 0f, 2f, .05f, l.sway, pc) { l.sway = it }
-        one("Spin", 0f, 2f, .05f, l.spin, pc) { l.spin = it }; one("Opacity", .1f, 1f, .05f, l.alpha, pc) { l.alpha = it }; one("Starts after", 0f, 5f, .1f, l.delay, sec) { l.delay = it }
+        one("Spin", 0f, 2f, .05f, l.spin, pc) { l.spin = it }; grid.addView(slide("Random opacity", .1f, 1f, .05f, floatArrayOf(l.alphaMin, l.alphaMax), { "${pc(it[0])} to ${pc(it[1])}" }) { l.alphaMin = it[0]; l.alphaMax = it[1] }); one("Starts after", 0f, 5f, .1f, l.delay, sec) { l.delay = it }
         add(k.text("Where on the screen", 15f), top = 8); add(k.choice("Where on the screen", l.area.label) { pickOne("Where on the screen", Area.entries.map { it.label }) { l.area = Area.entries[it]; changed() } }, top = 4)
         val tints = listOf("" to "As drawn", "app" to "Colour of the app", "#FF5FA2" to "Pink", "#FFD23F" to "Yellow", "#4FC3F7" to "Sky blue", "#7BD88F" to "Green", "#B388FF" to "Violet", "#FFFFFF" to "White")
         add(k.text("Colour", 15f), top = 12); add(k.choice("Colour", tints.find { it.first.equals(l.tint, true) }?.second ?: l.tint) { pickOne("Colour", tints.map { it.second } + "Another colour…") { i -> if (i < tints.size) { l.tint = tints[i].first; changed() } else type("Colour, such as #33AAFF", l.tint) { t -> if (Regex("#[0-9a-fA-F]{6}").matches(t)) { l.tint = t; changed() } else say("Write it like #33AAFF") } } }, top = 4)

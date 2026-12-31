@@ -22,6 +22,10 @@ class IrisTest {
     @T fun `no bands plays any scene`() = assertEquals(ANY, choose(emptyList(), emptyList(), "", "", "", 0).to)
 
     @T fun `presets survive saving`() { val p = presets(); assertEquals(p.map { it.json().toString() }, p.map { Scene.of(JSONObject(it.json().toString())).json().toString() }) }
+    @T fun `opacity and whole-scene settings are read, and old scenes still work`() {
+        val old = Scene.of(JSONObject("""{"dur":6,"layers":[{"alpha":0.8}]}""")); assertEquals(.8f, old.layers[0].alphaMin); assertEquals(.8f, old.layers[0].alphaMax); assertEquals(6f, old.seconds); assertEquals(0f, old.uneven)
+        val s = Scene.of(JSONObject("""{"dur":6,"pace":2,"alpha":0.5,"uneven":9,"layers":[{"alpha":0.6,"alphaMin":0.9}]}""")); assertEquals(3f, s.seconds); assertEquals(.5f, s.alpha); assertEquals(1f, s.uneven); assertEquals(.6f, s.layers[0].alphaMin)
+    }
     @T fun `every built-in picture has a file`() {
         assertEquals(java.io.File("src/main/assets/art").list()!!.map { "art-" + it.removeSuffix(".png") }.toSet(), ART.toSet())
         assertTrue(presets().flatMap { it.layers }.flatMap { it.pics }.filter { it.startsWith("art-") }.all { it in ART })
@@ -40,7 +44,7 @@ class IrisTest {
     }
     @T fun `pasted numbers are held to safe ranges`() {
         val l = Layer.of(JSONObject("""{"count":999999,"size":[-5,1e9],"alpha":7,"motion":"nope","imgs":[],"tint":"javascript"}"""))
-        assertEquals(200, l.count); assertEquals(150f, l.sizeMax); assertEquals(1f, l.alpha); assertEquals(Motion.DRIFT, l.motion); assertTrue(l.pics.isNotEmpty()); assertEquals("", l.tint)
+        assertEquals(200, l.count); assertEquals(150f, l.sizeMax); assertEquals(1f, l.alphaMax); assertEquals(Motion.DRIFT, l.motion); assertTrue(l.pics.isNotEmpty()); assertEquals("", l.tint)
     }
     @T(expected = IllegalArgumentException::class) fun `text that isn't a scene is refused`() { Scene.of(JSONObject("{}")) }
 

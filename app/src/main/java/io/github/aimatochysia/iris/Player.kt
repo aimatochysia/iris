@@ -80,7 +80,7 @@ object Player {
         // a touch while the display was off keeps it on and hands over to the lock screen
         if (dark) stage.setOnTouchListener { _, _ -> stop(true, keepOn = true); true }
         try { wm.addView(stage, lp) } catch (e: Exception) { Log.w("Iris", "overlay", e); p.stage = null; stop(false); return }
-        woke?.acquire((scene.length * 1000).toLong() + 3000)
+        woke?.acquire((scene.seconds * 1000).toLong() + 3000)
 
         if (scene.card != Card.NONE) {
             val hide = Store.hideText && locked
@@ -88,10 +88,10 @@ object Player {
             val width = min(size.x - (24 * dp).toInt(), ((if (scene.card == Card.PILL) 380 else 440) * dp).toInt())
             val cp = params(p, width, WRAP_CONTENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = statusBar(wm, dp) }
             runCatching { wm.addView(card, cp); p.card = card; card.enter() }
-            main.postDelayed({ if (now === p) card.leave() }, (scene.length * 1000).toLong() - 450)
+            main.postDelayed({ if (now === p) card.leave() }, (scene.seconds * 1000).toLong() - 450)
         }
         // if drawing never starts or never ends, take the windows down anyway
-        main.postDelayed({ if (now === p) stop(true) }, (scene.length * 1000).toLong() + 2500)
+        main.postDelayed({ if (now === p) stop(true) }, (scene.seconds * 1000).toLong() + 2500)
     }
 
     /** What a tap or a swipe on the card does: null is a swipe. */

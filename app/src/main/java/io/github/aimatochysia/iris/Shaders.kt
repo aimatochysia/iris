@@ -6,8 +6,8 @@ package io.github.aimatochysia.iris
  */
 const val VERTEX = """#version 300 es
 precision highp float; precision highp int;
-uniform vec2 uRes, uSize, uSpeed;
-uniform float uT, uL, uDir, uVar, uLinger, uIn, uOut, uSway, uSpin, uAlpha, uStag, uRev, uFace, uCorner;
+uniform vec2 uRes, uSize, uSpeed, uAlpha;
+uniform float uT, uL, uDir, uVar, uLinger, uIn, uOut, uSway, uSpin, uRag, uStag, uRev, uFace, uCorner;
 uniform int uMotion, uN, uImgN, uArea, uSeed;
 uniform vec2 uAsp[24]; // the part of the square cell each picture fills
 out highp vec2 vUv; out float vA; flat out float vPic;
@@ -35,16 +35,18 @@ void main(){
   float ext = (abs(d.x)*uRes.x + abs(d.y)*uRes.y)*.5 + sz*.55, wide = abs(p.x)*uRes.x + abs(p.y)*uRes.y;
   float env = smoothstep(0., max(uIn,.01), t)*(1.-smoothstep(uL-max(uOut,.01), uL, t));
   int pick = i;
+  vec2 rag = vec2(-1.+h(i,13)*uRag*.8, 1.-h(i,14)*uRag*.8)*ext; // where this one starts and ends along its way
   if (uMotion == 0) {                       // drift: one pass across, slow in the middle
     float t0 = uStag*.6*uL*fract(fi*.7548777+h(7,8)), T = min(uL-t0, uL*(1.-.6*uStag)/max(v,.2)), u = (t-t0)/T;
-    float e = clamp(u,0.,1.), k = 2.*e-1., m = (h(i,10)-.5)*1.3*(ext-sz*.3), slow = m + k*k*k*(k<0. ? ext+m : ext-m), lane = area(fract(fi*.6180340+h(3,9)));
-    pos = c + d*mix(mix(-ext, ext, e), slow, uLinger) + p*((lane-.5)*wide + sin(t*.9+r3*6.3)*uSway*sz*.4);
+    float e = clamp(u,0.,1.), k = 2.*e-1., m = (rag.x+rag.y)*.5 + (h(i,10)-.5)*1.3*max(0., (rag.y-rag.x)*.5-sz*.3), slow = m + k*k*k*(k<0. ? m-rag.x : rag.y-m), lane = area(fract(fi*.6180340+h(3,9)));
+    pos = c + d*mix(mix(rag.x, rag.y, e), slow, uLinger) + p*((lane-.5)*wide + sin(t*.9+r3*6.3)*uSway*sz*.4);
     al = step(0.,u)*step(u,1.)*smoothstep(0., max(uIn,.01), t-t0)*(1.-smoothstep(T-max(uOut,.01), T, t-t0));
   } else if (uMotion <= 2) {                // stream and float: endless, new lane every pass
     float P = (uMotion==1 ? 1.5 : 4.5)/max(v,.1), x = t/P + r3 - (P < uL*.45 ? 1. : 0.), u = fract(x); int k = int(floor(x));
     pick = i + (k+8)*uN; float lane = h(pick,5);
     if (uMotion==1) al = x < 0. ? 0. : 1.; else if (x < 0.) al = 0.;
-    pos = c + d*mix(-ext, ext, u) + p*((lane-.5)*wide*1.05 + sin(t*(1.2+r3)+r3*6.3)*uSway*S*.07);
+    rag = vec2(-1.+h(pick,13)*uRag*.8, 1.-h(pick,14)*uRag*.8)*ext; if (uRag > 0.) al *= smoothstep(0.,.15,u)*(1.-smoothstep(.85,1.,u));
+    pos = c + d*mix(rag.x, rag.y, u) + p*((lane-.5)*wide*1.05 + sin(t*(1.2+r3)+r3*6.3)*uSway*S*.07);
     if (uMotion==2) { float pop = mix(.6, 1.15, h(pick,6)); sc = 1. + .3*smoothstep(pop-.03, pop, u); al *= 1.-smoothstep(pop-.02, pop, u); }
     al *= env;
   } else if (uMotion == 3) {                // blink: a new place every time
@@ -78,7 +80,7 @@ void main(){
   if (uArea==1) al *= 1.-.9*mid; else if (uArea==2) al *= 1.-smoothstep(.4,.62,m.y); else if (uArea==3) al *= smoothstep(.38,.6,m.y);
   int idx = int(h(pick,11)*float(uImgN)*.9999); vec2 g = (q-.5)*uAsp[idx]*sz*sc; g = mat2(cos(rot), sin(rot), -sin(rot), cos(rot))*g;
   vec2 o = (pos+g)/uRes*2.-1.; gl_Position = al < .003 ? vec4(2,2,2,1) : vec4(o.x, -o.y, 0, 1);
-  vUv = .5+(q-.5)*uAsp[idx]; vA = al*uAlpha; vPic = float(idx);
+  vUv = .5+(q-.5)*uAsp[idx]; vA = al*mix(uAlpha.x, uAlpha.y, h(pick,12)); vPic = float(idx);
 }"""
 
 const val FRAGMENT = """#version 300 es

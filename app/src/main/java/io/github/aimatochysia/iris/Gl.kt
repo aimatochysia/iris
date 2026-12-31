@@ -110,7 +110,7 @@ object Gl {
             val surface = s.surface ?: continue; if (s.done) continue
             // time starts with the first frame that can really be shown, so loading never eats into the effect
             if (s.start == 0L) { val side = min(s.w, s.h); s.scene.layers.toList().forEach { runCatching { texture(it, s.pkg, side) } }; s.start = max(now, System.nanoTime()) }
-            var t = (now - s.start).coerceAtLeast(0) / 1e9f
+            var t = (now - s.start).coerceAtLeast(0) / 1e9f * s.scene.pace
             if (t >= s.scene.length) if (s.loop) { s.start = now; s.seed += 77; t = 0f } else {
                 s.done = true
                 if (eglMakeCurrent(display, surface, surface, context)) { glClearColor(0f, 0f, 0f, 0f); glClear(GL_COLOR_BUFFER_BIT); eglSwapBuffers(display, surface) }
@@ -190,7 +190,7 @@ object Gl {
             glUniform2f(u("uRes"), w.toFloat(), h.toFloat()); glUniform2f(u("uSize"), l.sizeMin, l.sizeMax); glUniform2f(u("uSpeed"), l.speedMin, l.speedMax)
             glUniform1f(u("uT"), t); glUniform1f(u("uL"), len); glUniform1f(u("uDir"), l.dir * rad); glUniform1f(u("uVar"), l.vary * rad)
             glUniform1f(u("uLinger"), l.linger); glUniform1f(u("uIn"), l.easeIn); glUniform1f(u("uOut"), l.easeOut); glUniform1f(u("uSway"), l.sway); glUniform1f(u("uSpin"), l.spin)
-            glUniform1f(u("uAlpha"), l.alpha * fade); glUniform1f(u("uStag"), l.stagger); glUniform1f(u("uRev"), if (l.reverse) 1f else 0f); glUniform1f(u("uFace"), if (l.face) 1f else 0f)
+            glUniform2f(u("uAlpha"), l.alphaMin * scene.alpha * fade, l.alphaMax * scene.alpha * fade); glUniform1f(u("uRag"), scene.uneven); glUniform1f(u("uStag"), l.stagger); glUniform1f(u("uRev"), if (l.reverse) 1f else 0f); glUniform1f(u("uFace"), if (l.face) 1f else 0f)
             glUniform1f(u("uCorner"), corner); glUniform1f(u("uAdd"), if (l.glow) 1f else 0f)
             val c = when { l.tint == "app" -> app; l.tint.startsWith("#") -> l.tint.drop(1).toInt(16); else -> null }
             if (c == null) glUniform4f(u("uTint"), 0f, 0f, 0f, 0f) else glUniform4f(u("uTint"), (c shr 16 and 255) / 255f, (c shr 8 and 255) / 255f, (c and 255) / 255f, 1f)
