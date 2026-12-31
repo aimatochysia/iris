@@ -8,6 +8,7 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.widget.Toast
 import org.json.JSONObject
 import java.io.File
@@ -31,6 +32,7 @@ object Updates {
             val r = runCatching { parse(String(open("https://api.github.com/repos/${BuildConfig.REPO}/releases/latest").inputStream.use { it.readNBytesCompat(2 shl 20) })) }
             main.post {
                 if (r.isSuccess) { Store.checked = now; Store.save() }
+                r.onFailure { Log.w("Iris", "looking for updates", it) }
                 val found = r.getOrNull()?.takeIf { newer(it.version, BuildConfig.VERSION_NAME) && (force || it.version != Store.skipped) }
                 if (found != null || force) then(found, if (r.isFailure) "Could not reach GitHub" else null)
             }
@@ -52,7 +54,7 @@ object Updates {
                 con.inputStream.use { i -> f.outputStream().use { o -> val b = ByteArray(1 shl 16); var n = 0L; while (true) { val k = i.read(b); if (k < 0) break; o.write(b, 0, k); n += k; check(n < 200L shl 20); if (total > 0) { val p = n / total.toFloat(); main.post { progress(p) } } } } }
                 check(f.inputStream().buffered().use { Minisign.verify(BuildConfig.MINISIGN_KEY, sig, it) }) { "The signature does not match, so this file was not installed." }
                 install(app, f)
-            }.exceptionOrNull()?.let { if (it is IllegalStateException) it.message else "The download failed" }
+            }.exceptionOrNull()?.also { Log.w("Iris", "getting the update", it) }?.let { if (it is IllegalStateException) it.message else "The download failed" }
             f.delete(); main.post { done(err) }
         }
     }
@@ -78,9 +80,9 @@ object Updates {
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         when (i.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)) {
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> @Suppress("DEPRECATION") i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let { runCatching { c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> @Suppress("DEPRECATION") i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let { runCatching { c.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { e -> Log.w("Iris", "asking to install", e) } }
             PackageInstaller.STATUS_SUCCESS -> {}
-            else -> Toast.makeText(c, "Update not installed: ${i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()}", Toast.LENGTH_LONG).show()
+            else -> { val why = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty(); Log.w("Iris", "not installed: $why"); Toast.makeText(c, "Update not installed: $why", Toast.LENGTH_LONG).show() }
         }
     }
 }
