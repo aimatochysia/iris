@@ -86,8 +86,10 @@ adb push "$out/cloud.png" /sdcard/Download/cloud.png > /dev/null; rm "$out/cloud
 if [ "$api" -ge 30 ]; then sh content call --uri content://media --method scan_volume --arg external_primary > /dev/null
 else sh am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/cloud.png > /dev/null; fi; sleep 2
 tap 'Add images'; sleep 3; shot 05-picker
-sh input tap $((80 * dpi / 160)) $((254 * dpi / 160)); sleep 3; shot 05-own-picture # the first picture in Android's file picker, which has no text to look for
-[ -n "$(where 'Your picture')" ] && ok 'own picture added' || no 'the picture was not added'
+for _ in 1 2 3; do # the first picture in Android's file picker, which has no text to look for on every version
+  sh input tap $((80 * dpi / 160)) $((254 * dpi / 160)); sleep 3; at=$(where 'Your picture'); [ -z "$at" ] || break
+done
+[ -n "$at" ] && ok 'own picture added' || no 'the picture was not added'; shot 05-own-picture
 tap Rules; shot 06-rules
 sh settings put system user_rotation 1; sleep 4; shot 07-rules-turned; tap Scenes; sleep 2; shot 08-scenes-turned; sh settings put system user_rotation 0; sleep 3
 
@@ -101,7 +103,7 @@ fi
 sh locksettings set-pin 1234 > /dev/null
 send Maya 'A secret on the lock screen' KEYCODE_SLEEP KEYCODE_WAKEUP; played 14-locked
 if [ "$w" -lt "$h" ]; then # off by default on tablets
-  sh input keyevent KEYCODE_WAKEUP; sh locksettings clear --old 1234 > /dev/null; sh input keyevent KEYCODE_MENU; sleep 2
+  sh locksettings clear --old 1234 > /dev/null; sh input keyevent KEYCODE_WAKEUP; sleep 1; sh wm dismiss-keyguard; sleep 2
   send Maya 'With the screen off' KEYCODE_SLEEP; played 15-screen-off
   sleep 2; now=$(awake); [ "$now" = Awake ] && no 'the screen stayed on after a screen-off effect' || ok "screen off again: $now"
 fi
