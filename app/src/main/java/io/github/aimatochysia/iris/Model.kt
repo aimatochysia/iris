@@ -1,0 +1,114 @@
+package io.github.aimatochysia.iris
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+// Everything a user can change is plain data. The JSON keys match the browser mockup, so a scene copied there pastes in here.
+
+enum class Motion(val label: String) {
+    // the order is the number the shader sees
+    DRIFT("Drift across"), STREAM("Rain"), FLOAT("Float"), BLINK("Blink"), ZOOM("Zoom"), BURST("Burst"),
+    ORBIT("Orbit"), EDGE("Run the edge"), SWIRL("Swirl"), PULSE("Pulse");
+
+    val aims get() = this == DRIFT || this == STREAM || this == FLOAT || this == BURST
+    val sways get() = this == DRIFT || this == STREAM || this == FLOAT || this == ORBIT
+    val reverses get() = this == ZOOM || this == ORBIT || this == EDGE || this == SWIRL
+}
+
+enum class Area(val label: String) { ALL("Everywhere"), EDGES("Keep the middle clear"), TOP("Top only"), BOTTOM("Bottom only") }
+enum class Card(val label: String) { PILL("Small pill"), CARD("Card with buttons"), NONE("Effect only") }
+
+/** Stands for the icon of the app that sent the notification. */
+const val APP_ICON = "App icon"
+const val MAX_PICS = 24
+
+data class Layer(
+    var name: String = "Layer", var motion: Motion = Motion.DRIFT, var pics: List<String> = listOf("☁️"), var count: Int = 10,
+    var sizeMin: Float = 20f, var sizeMax: Float = 40f, var speedMin: Float = 1f, var speedMax: Float = 1f,
+    var dir: Float = 0f, var vary: Float = 0f, var linger: Float = .5f, var easeIn: Float = .6f, var easeOut: Float = .8f,
+    var sway: Float = 0f, var spin: Float = 0f, var alpha: Float = 1f, var stagger: Float = .5f, var delay: Float = 0f,
+    var area: Area = Area.ALL, var tint: String = "", var glow: Boolean = false, var reverse: Boolean = false, var face: Boolean = false, var off: Boolean = false,
+) {
+    fun json(): JSONObject = JSONObject().put("name", name).put("motion", motion.name.lowercase()).put("imgs", JSONArray(pics)).put("count", count)
+        .put("size", pair(sizeMin, sizeMax)).put("speed", pair(speedMin, speedMax)).put("dir", num(dir)).put("vary", num(vary)).put("linger", num(linger))
+        .put("in", num(easeIn)).put("out", num(easeOut)).put("sway", num(sway)).put("spin", num(spin)).put("alpha", num(alpha)).put("stagger", num(stagger))
+        .put("delay", num(delay)).put("area", area.name.lowercase()).put("tint", tint).put("glow", glow).put("rev", reverse).put("face", face).put("off", off)
+
+    companion object {
+        private fun num(f: Float) = Math.round(f * 1000) / 1000.0
+        private fun pair(a: Float, b: Float) = JSONArray().put(num(a)).put(num(b))
+
+        /** Pasted scenes come from anywhere, so every number is held to the range the editor allows. */
+        fun of(o: JSONObject): Layer {
+            val d = Layer()
+            fun f(k: String, d: Float, lo: Float, hi: Float) = o.optDouble(k, d.toDouble()).toFloat().let { if (it.isFinite()) it.coerceIn(lo, hi) else d }
+            fun two(k: String, a: Float, b: Float, lo: Float, hi: Float): Pair<Float, Float> {
+                val v = o.optJSONArray(k) ?: return a to b
+                val x = v.optDouble(0, a.toDouble()).toFloat().coerceIn(lo, hi); val y = v.optDouble(1, b.toDouble()).toFloat().coerceIn(lo, hi)
+                return minOf(x, y) to maxOf(x, y)
+            }
+            val size = two("size", d.sizeMin, d.sizeMax, 1f, 150f); val speed = two("speed", 1f, 1f, .1f, 6f)
+            return Layer(
+                o.optString("name", "Layer").take(40), pick(o.optString("motion"), d.motion),
+                o.optJSONArray("imgs")?.let { a -> (0 until a.length()).map { a.optString(it).take(40) }.filter { it.isNotBlank() }.distinct().take(MAX_PICS) }.orEmpty().ifEmpty { d.pics },
+                o.optInt("count", 10).coerceIn(1, 200), size.first, size.second, speed.first, speed.second,
+                ((o.optDouble("dir", 0.0) % 360 + 360) % 360).toFloat().let { if (it.isFinite()) it else 0f }, f("vary", 0f, 0f, 180f), f("linger", .5f, 0f, 1f), f("in", .6f, 0f, 5f), f("out", .8f, 0f, 5f),
+                f("sway", 0f, 0f, 3f), f("spin", 0f, 0f, 3f), f("alpha", 1f, .05f, 1f), f("stagger", .5f, 0f, 1f), f("delay", 0f, 0f, 10f),
+                pick(o.optString("area"), d.area), o.optString("tint").takeIf { it == "app" || Regex("#[0-9a-fA-F]{6}").matches(it) } ?: "",
+                o.optBoolean("glow"), o.optBoolean("rev"), o.optBoolean("face"), o.optBoolean("off"),
+            )
+        }
+    }
+}
+
+inline fun <reified T : Enum<T>> pick(name: String, or: T): T = enumValues<T>().find { it.name.equals(name, true) } ?: or
+
+data class Scene(var name: String, var length: Float = 6f, var card: Card = Card.PILL, val layers: MutableList<Layer> = mutableListOf(Layer()), val id: String = UUID.randomUUID().toString()) {
+    fun json(): JSONObject = JSONObject().put("iris", 1).put("id", id).put("name", name).put("dur", length.toDouble()).put("card", card.name.lowercase()).put("layers", JSONArray(layers.map { it.json() }))
+    fun copy(): Scene = of(json(), newId = true)
+
+    companion object {
+        fun of(o: JSONObject, newId: Boolean = false): Scene {
+            val ls = o.optJSONArray("layers") ?: JSONArray()
+            val layers = (0 until minOf(ls.length(), 12)).mapNotNull { ls.optJSONObject(it) }.map(Layer::of).toMutableList()
+            require(layers.isNotEmpty()) { "no layers" }
+            return Scene(o.optString("name", "Scene").take(60).ifBlank { "Scene" }, o.optDouble("dur", 6.0).toFloat().coerceIn(1f, 30f), pick(o.optString("card"), Card.PILL), layers,
+                o.optString("id").takeIf { it.isNotBlank() && !newId } ?: UUID.randomUUID().toString())
+        }
+    }
+}
+
+enum class Test(val label: String) { WORD("Message has"), PERSON("Is from"), APP("App is") }
+
+/** [to] is a scene id, [ANY] for a random scene or [NONE] for no effect. */
+data class Rule(var test: Test, var value: String, var to: String)
+/** From [start] minutes after midnight until the next band starts. */
+data class Band(var start: Int, var to: String)
+const val ANY = "any"
+const val NONE = "none"
+
+data class Pick(val to: String, val why: String)
+
+fun choose(rules: List<Rule>, bands: List<Band>, pkg: String, title: String, text: String, minute: Int): Pick {
+    for (r in rules) {
+        val v = r.value.trim(); if (v.isEmpty()) continue
+        val hit = when (r.test) {
+            Test.WORD -> text.contains(v, true) || title.contains(v, true)
+            Test.PERSON -> title.trim().equals(v, true)
+            Test.APP -> pkg == v
+        }
+        if (hit) return Pick(r.to, "${r.test.label} $v")
+    }
+    val sorted = bands.sortedBy { it.start }
+    val b = sorted.lastOrNull { it.start <= minute } ?: sorted.lastOrNull() ?: return Pick(ANY, "No rule")
+    return Pick(b.to, "It is %02d:%02d".format(minute / 60, minute % 60))
+}
+
+/** "v1.10.0" is newer than "1.9.3". Anything that isn't three numbers is never newer. */
+fun newer(tag: String, current: String): Boolean {
+    fun parse(s: String) = Regex("v?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})").matchEntire(s.trim())?.groupValues?.drop(1)?.map(String::toInt)
+    val a = parse(tag) ?: return false; val b = parse(current) ?: return false
+    for (i in 0..2) if (a[i] != b[i]) return a[i] > b[i]
+    return false
+}

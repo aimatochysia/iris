@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="access_about">Lets Iris draw its effects over any app and in front of the lock screen. Iris only draws. It asks for no screen content and receives no events.</string>
+</resources>
