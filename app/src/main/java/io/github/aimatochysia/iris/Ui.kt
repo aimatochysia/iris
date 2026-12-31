@@ -63,7 +63,7 @@ class Slider(c: Context, private val look: Look, private val label: String, priv
     private fun x(f: Float) = 12 * d + (width - 24 * d) * ((f - lo) / (hi - lo))
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), dp(62))
     override fun onDraw(c: Canvas) {
-        p.textSize = 15 * resources.displayMetrics.scaledDensityCompat; p.typeface = Typeface.create("sans-serif-medium", 0); p.color = look.ink; c.drawText(label, 0f, 18 * d, p)
+        p.textSize = 15 * resources.displayMetrics.scaledDensityCompat; p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.color = look.ink; c.drawText(label, 0f, 18 * d, p)
         p.typeface = Typeface.DEFAULT; p.color = look.sub; val s = say(v); c.drawText(s, width - p.measureText(s), 18 * d, p)
         val y = 42 * d; val a = if (v.size == 2) x(v[0]) else x(lo); val b = x(v.last())
         p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = 6 * d; p.color = look.well; c.drawLine(x(lo), y, x(hi), y, p); p.color = look.pick; c.drawLine(a, y, b, y, p)
@@ -118,7 +118,7 @@ class Kit(private val c: Context, val look: Look) {
     fun column() = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
     fun row(gapless: Boolean = false) = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; isBaselineAligned = gapless }
     fun text(s: String, size: Float = 16f, color: Int = look.ink, bold: Boolean = false) = TextView(c).apply { text = s; textSize = size; setTextColor(color); if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); setLineSpacing(0f, 1.12f) }
-    fun title(s: String) = text(s, 24f, bold = true).apply { if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true }
+    fun title(s: String) = text(s, 24f, bold = true).apply { isAccessibilityHeading = true }
     fun head(s: String) = text(s, 18f, bold = true).apply { setPadding(0, dp(22), 0, dp(8)); isAccessibilityHeading = true }
     fun button(s: String, main: Boolean = false, on: Boolean = true, go: () -> Unit) = text(s, 15f, if (main) look.on else look.ink, true).apply {
         gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(16), dp(8), dp(16), dp(8)); background = touch(if (main) shape(look.pick, 16f) else shape(look.panel, 16f, look.line), 16f)
