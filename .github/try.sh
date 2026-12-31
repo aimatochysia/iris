@@ -4,7 +4,7 @@
 # screen on, locked and off, turns the device, and keeps screenshots. Fails if the app crashes or an effect doesn't show or doesn't end.
 set -euo pipefail
 apk=$1 out=$2 api=$3 w=$4 h=$5 dpi=$6
-id=io.github.aimatochysia.iris bad=0
+id=io.github.aimatochysia.iris bad=0 button=
 mkdir -p "$out"
 sdk=$ANDROID_HOME; export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
 export ANDROID_AVD_HOME=$(mktemp -d) # avdmanager and the emulator look in different places by default
@@ -34,7 +34,7 @@ awake() { sh dumpsys power | grep -oE 'mWakefulness=[A-Za-z]+' | cut -d= -f2; }
 # send TITLE TEXT [KEY...]: a notification, after pressing these keys. Android 9 can't post one from the shell, so there the app's own test button does it
 send() {
   local title=$1 text=$2 key; shift 2
-  if [ "$api" -lt 29 ]; then sh am start -n "$id/$id.MainActivity" > /dev/null; sleep 1; tap 'Test in 5 seconds'; fi
+  if [ "$api" -lt 29 ]; then sh am start -n "$id/$id.MainActivity" > /dev/null; sleep 2; button=${button:-$(where 'Test in 5 seconds')}; sh input tap $button; sleep 1; fi
   for key in "$@"; do sh input keyevent "$key"; sleep 1; done
   [ "$api" -lt 29 ] || { sleep 2; sh "cmd notification post -S bigtext -t '$title' 't$RANDOM' '$text'" > /dev/null; }
 }
@@ -86,8 +86,14 @@ adb push "$out/cloud.png" /sdcard/Download/cloud.png > /dev/null; rm "$out/cloud
 if [ "$api" -ge 30 ]; then sh content call --uri content://media --method scan_volume --arg external_primary > /dev/null
 else sh am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/cloud.png > /dev/null; fi; sleep 2
 tap 'Add images'; sleep 3; shot 05-picker
-for _ in 1 2 3; do # the first picture in Android's file picker, which has no text to look for on every version
-  sh input tap $((80 * dpi / 160)) $((254 * dpi / 160)); sleep 3; at=$(where 'Your picture'); [ -z "$at" ] || break
+x=$((80 * dpi / 160)) y=$((254 * dpi / 160)) # the first picture in Android's file picker, which has no text to look for on every version
+for way in finger tap keys; do # Android 11's picker ignores "input tap", because it doesn't say that it is a finger
+  case $way in
+    finger) adb emu event mouse $x $y 0 1 > /dev/null; sleep .1; adb emu event mouse $x $y 0 0 > /dev/null ;;
+    tap) sh input tap $x $y ;;
+    keys) sh input keyevent KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN KEYCODE_ENTER ;;
+  esac
+  sleep 3; at=$(where 'Your picture'); [ -z "$at" ] || { echo "picked with: $way"; break; }
 done
 [ -n "$at" ] && ok 'own picture added' || no 'the picture was not added'; shot 05-own-picture
 tap Rules; shot 06-rules
@@ -103,7 +109,7 @@ fi
 sh locksettings set-pin 1234 > /dev/null
 send Maya 'A secret on the lock screen' KEYCODE_SLEEP KEYCODE_WAKEUP; played 14-locked
 if [ "$w" -lt "$h" ]; then # off by default on tablets
-  sh locksettings clear --old 1234 > /dev/null; sh input keyevent KEYCODE_WAKEUP; sleep 1; sh wm dismiss-keyguard; sleep 2
+  sh locksettings clear --old 1234 > /dev/null; sh input keyevent KEYCODE_WAKEUP; sleep 1; sh wm dismiss-keyguard; sleep 2; shot 15-before
   send Maya 'With the screen off' KEYCODE_SLEEP; played 15-screen-off
   sleep 2; now=$(awake); [ "$now" = Awake ] && no 'the screen stayed on after a screen-off effect' || ok "screen off again: $now"
 fi
