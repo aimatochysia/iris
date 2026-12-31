@@ -40,7 +40,8 @@ send() {
 }
 # where TEXT: the middle of the thing with this text. Looking pauses accessibility services for a moment, so it is only used inside the app
 where() {
-  sh 'rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml' > /dev/null 2>&1 || true
+  # it gives up when the screen never holds still, which is not the same as the text not being there
+  sh 'for i in 1 2 3 4 5; do rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml; [ ! -s /sdcard/ui.xml ] || break; sleep 1; done' > /dev/null 2>&1 || true
   adb exec-out cat /sdcard/ui.xml | python3 -c '
 import re, sys
 for n in re.findall(r"<node [^>]*>", sys.stdin.read()):
