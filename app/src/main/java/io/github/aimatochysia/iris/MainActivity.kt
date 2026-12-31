@@ -352,7 +352,8 @@ class MainActivity : Activity() {
     private fun offer(r: Updates.Release) {
         AlertDialog.Builder(this).setTitle("Iris ${r.version} is ready").setMessage("You have ${BuildConfig.VERSION_NAME}.\n\n${r.notes}".trim()).setPositiveButton("Update") { _, _ ->
             if (!Updates.possible) return@setPositiveButton say("This build can't check signatures, so it can't update itself")
-            if (!packageManager.canRequestPackageInstalls()) { say("Allow Iris to install its updates, then tap Update again"); Store.checked = 0; return@setPositiveButton open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
+            // saved, because Android 11 closes the app when this permission is given
+            if (!packageManager.canRequestPackageInstalls()) { say("Allow Iris to install its updates, then tap Update again"); Store.checked = 0; Store.save(); return@setPositiveButton open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
             val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }; val box = FrameLayout(this).apply { setPadding(k.dp(24), k.dp(16), k.dp(24), 0); addView(bar) }
             val d = AlertDialog.Builder(this).setTitle("Getting ${r.version}").setView(box).setCancelable(false).show()
             Updates.fetch(this, r, { bar.progress = (it * 1000).toInt() }) { e -> if (!isDestroyed) { d.dismiss(); if (e != null) say(e) } }
