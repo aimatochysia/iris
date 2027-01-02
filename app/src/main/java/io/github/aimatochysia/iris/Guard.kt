@@ -53,8 +53,18 @@ class Guard : Service() {
 /** The phone has started, or Iris was updated. */
 class Boot : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (i.action == Intent.ACTION_BOOT_COMPLETED) Diary.note("The phone started") else if (i.action == Intent.ACTION_MY_PACKAGE_REPLACED) Diary.note("This is now version ${BuildConfig.VERSION_NAME}") else return
+        when (i.action) {
+            // since Android 15 this also comes when Iris is opened after a force stop, long after the phone has started
+            Intent.ACTION_BOOT_COMPLETED -> { val n = starts(c); if (n != Store.starts) { Store.starts = n; Store.save(); Diary.note("The phone started") } }
+            Intent.ACTION_MY_PACKAGE_REPLACED -> Diary.note("This is now version ${BuildConfig.VERSION_NAME}")
+            else -> return
+        }
         Guard.sync(c)
+    }
+
+    companion object {
+        /** How often this phone has been started. */
+        fun starts(c: Context) = Settings.Global.getInt(c.contentResolver, Settings.Global.BOOT_COUNT, 0)
     }
 }
 
@@ -95,8 +105,10 @@ object Health {
     fun turnOn(c: Context) {
         val me = ComponentName(c, Access::class.java).flattenToString(); val r = c.contentResolver; val key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         fun others() = Settings.Secure.getString(r, key).orEmpty().split(':').filter { it.isNotBlank() && ComponentName.unflattenFromString(it)?.packageName != c.packageName }
-        runCatching { Settings.Secure.putString(r, key, others().joinToString(":")) }
-        main.postDelayed({ runCatching { Settings.Secure.putString(r, key, (others() + me).joinToString(":")); Settings.Secure.putInt(r, Settings.Secure.ACCESSIBILITY_ENABLED, 1) } }, 800)
+        fun on() = runCatching { Settings.Secure.putString(r, key, (others() + me).joinToString(":")); Settings.Secure.putInt(r, Settings.Secure.ACCESSIBILITY_ENABLED, 1) }
+        fun offAndOn() { runCatching { Settings.Secure.putString(r, key, others().joinToString(":")) }; main.postDelayed({ on() }, 800) }
+        // Android may take a force-stopped service for a crashed one. It is then on, but only gets connected after it was off once more
+        if (Allowed.access(c)) offAndOn() else { on(); main.postDelayed({ if (Player.access == null) offAndOn() }, 5000) }
     }
 
     private fun tell(c: Context, what: String) {

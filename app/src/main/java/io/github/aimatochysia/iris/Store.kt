@@ -32,6 +32,8 @@ object Store {
     var checked = 0L
     /** Until when Iris knows why Android stopped it. */
     var exits = 0L
+    /** How often the phone had been started when Iris last took note of it. */
+    var starts = 0
 
     private lateinit var file: AtomicFile
     private val flags = arrayOf(::on, ::lockScreen, ::screenOff, ::black, ::saver, ::quiet, ::updates, ::voice, ::voiceWhole, ::voiceHeadphones, ::hadAccess)
@@ -51,7 +53,7 @@ object Store {
         if (bands.isEmpty()) bands += presetBands()
         flags.forEach { it.set(j.optBoolean(it.name, it.get())) }
         voiceFor = pick(j.optString("voiceFor"), Aloud.CHATS); voiceApps = j.optJSONArray("voiceApps")?.let { a -> (0 until a.length()).map(a::getString) }.orEmpty()
-        skipped = j.optString("skipped"); checked = j.optLong("checked"); exits = j.optLong("exits")
+        skipped = j.optString("skipped"); checked = j.optLong("checked"); exits = j.optLong("exits"); starts = j.optInt("starts")
         if (j.optInt("v", 1) < 2) {
             // two settings of 0.1.0 made Iris miss notifications without saying so: pausing in battery saver, and no effect with the screen off on tablets
             saver = false; screenOff = true
@@ -64,7 +66,7 @@ object Store {
     fun save() {
         val j = JSONObject().put("v", VERSION).put("scenes", JSONArray(scenes.map { it.json() }))
             .put("rules", JSONArray(rules.map { JSONObject().put("test", it.test.name).put("value", it.value).put("to", it.to) }))
-            .put("bands", JSONArray(bands.map { JSONObject().put("start", it.start).put("to", it.to) })).put("skipped", skipped).put("checked", checked).put("exits", exits)
+            .put("bands", JSONArray(bands.map { JSONObject().put("start", it.start).put("to", it.to) })).put("skipped", skipped).put("checked", checked).put("exits", exits).put("starts", starts)
             .put("voiceFor", voiceFor.name).put("voiceApps", JSONArray(voiceApps))
         flags.forEach { j.put(it.name, it.get()) }
         val out = file.startWrite()
