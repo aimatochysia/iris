@@ -32,14 +32,20 @@ object Gl {
     private val handler = Handler(thread.looper)
 
     /** Something being drawn. The caller may change [scene]'s numbers while it plays; the next frame picks them up. */
-    class Show(@Volatile var scene: Scene, val pkg: String?, val tint: Int, val dp: Float, val corner: Float, val loop: Boolean = false, val onFrame: ((Float) -> Unit)? = null, val onEnd: () -> Unit = {}) {
+    class Show(
+        @Volatile var scene: Scene, val pkg: String?, val tint: Int, val dp: Float, val corner: Float, val loop: Boolean = false,
+        /** Ready, but not started before [go]. */ internal var waiting: Boolean = false,
+        /** Gets the reason when it ended because drawing went wrong. */ val onEnd: (String?) -> Unit = {},
+    ) {
         @Volatile var seed = (Math.random() * 1_000_000).toInt()
         @Volatile var alpha = 1f
+        internal var target: Surface? = null
         internal var surface: EGLSurface? = null
         internal var w = 0
         internal var h = 0
         internal var start = 0L
         internal var done = false
+        internal var retried = false
     }
 
     private class Tex(val id: Int, val aspect: FloatArray, val count: Int, val bytes: Long)
@@ -53,20 +59,16 @@ object Gl {
     private val textures = LinkedHashMap<String, Tex>(8, .75f, true)
     private val shows = ArrayList<Show>()
     private var ticking = false
-    private var broken = false
 
     // ---- called from the main thread
 
     /** Surfaces must be let go before Android destroys them, so [detach] waits for the drawing thread. */
     fun attach(show: Show, surface: Surface, w: Int, h: Int) = handler.post {
-        if (!ready()) { show.done = true; show.onEnd(); return@post }
-        runCatching {
-            val s = eglCreateWindowSurface(display, config, surface, intArrayOf(EGL_NONE), 0)
-            check(s != null && s != EGL_NO_SURFACE) { "no window surface ${eglGetError()}" }
-            show.surface = s; show.w = w; show.h = h; show.start = 0; show.done = false
-            shows.add(show); tick()
-        }.onFailure { Log.w("Iris", "attach", it); show.onEnd() }
+        show.target = surface; show.w = w; show.h = h; show.start = 0; show.done = false; show.retried = false
+        val why = open(show); if (why != null) end(show, why) else { shows.add(show); if (show.waiting) load(show) else tick() }
     }
+
+    fun go(show: Show) = handler.post { show.waiting = false; if (show in shows) tick() }
 
     fun resize(show: Show, w: Int, h: Int) = handler.post { show.w = w; show.h = h }
 
@@ -75,12 +77,12 @@ object Gl {
         handler.post {
             shows.remove(show)
             show.surface?.let { eglMakeCurrent(display, idle, idle, context); eglDestroySurface(display, it) }
-            show.surface = null; gone.countDown(); if (shows.isEmpty()) cool()
+            show.surface = null; show.target = null; gone.countDown(); if (shows.isEmpty()) cool()
         }
         gone.await(500, TimeUnit.MILLISECONDS)
     }
 
-    fun replay(show: Show, scene: Scene = show.scene) = handler.post { show.scene = scene; show.seed = (Math.random() * 1_000_000).toInt(); show.start = 0; show.done = false; tick() }
+    fun replay(show: Show, scene: Scene = show.scene) = handler.post { show.scene = scene; show.seed = (Math.random() * 1_000_000).toInt(); show.start = 0; show.done = false; show.retried = false; tick() }
 
     /** Draws one still, for the scene list. */
     fun still(scene: Scene, w: Int, h: Int, dp: Float, then: (Bitmap?) -> Unit) = handler.post {
@@ -106,34 +108,55 @@ object Gl {
 
     private fun frame(now: Long) {
         ticking = false; var alive = false
-        for (s in shows.toList()) {
-            val surface = s.surface ?: continue; if (s.done) continue
-            // time starts with the first frame that can really be shown, so loading never eats into the effect
-            if (s.start == 0L) { val side = min(s.w, s.h); s.scene.layers.toList().forEach { runCatching { texture(it, s.pkg, side) } }; s.start = max(now, System.nanoTime()) }
-            var t = (now - s.start).coerceAtLeast(0) / 1e9f * s.scene.pace
-            if (t >= s.scene.length) if (s.loop) { s.start = now; s.seed += 77; t = 0f } else {
-                s.done = true
-                if (eglMakeCurrent(display, surface, surface, context)) { glClearColor(0f, 0f, 0f, 0f); glClear(GL_COLOR_BUFFER_BIT); eglSwapBuffers(display, surface) }
-                s.onEnd(); continue
-            }
-            if (!eglMakeCurrent(display, surface, surface, context)) { s.done = true; s.onEnd(); continue }
-            draw(s.scene, t, s.w, s.h, s.dp, s.corner, s.seed, s.pkg, s.tint, s.alpha)
-            EGLExt.eglPresentationTimeANDROID(display, surface, now); eglSwapBuffers(display, surface)
-            s.onFrame?.invoke(t); alive = true
+        for (s in shows.toList()) if (!s.done && !s.waiting && s.surface != null) try { if (step(s, now)) alive = true } catch (e: Throwable) {
+            // the graphics chip can lose everything it holds, mostly while the phone sleeps. Then start over, but only once
+            Log.w("Iris", "drawing", e); if (!s.retried && restart()) { s.retried = true; s.start = 0; alive = true } else end(s, e.message ?: e.javaClass.simpleName)
         }
         if (alive) tick() else cool()
+    }
+
+    /** Draws the next frame. False when that was the last one. */
+    private fun step(s: Show, now: Long): Boolean {
+        check(eglMakeCurrent(display, s.surface, s.surface, context)) { "no place to draw, ${eglGetError()}" }
+        // time starts with the first frame that can really be shown, so loading never eats into the effect
+        if (s.start == 0L) { load(s); s.start = max(now, System.nanoTime()) }
+        var t = (now - s.start).coerceAtLeast(0) / 1e9f * s.scene.pace
+        val over = t >= s.scene.length; if (over && s.loop) { s.start = now; s.seed += 77; t = 0f }
+        if (over && !s.loop) { glClearColor(0f, 0f, 0f, 0f); glClear(GL_COLOR_BUFFER_BIT); eglSwapBuffers(display, s.surface); end(s, null); return false }
+        draw(s.scene, t, s.w, s.h, s.dp, s.corner, s.seed, s.pkg, s.tint, s.alpha)
+        EGLExt.eglPresentationTimeANDROID(display, s.surface, now); check(eglSwapBuffers(display, s.surface)) { "the picture was not shown, ${eglGetError()}" }
+        return true
+    }
+
+    private fun load(s: Show) { val side = min(s.w, s.h); s.scene.layers.toList().forEach { l -> runCatching { texture(l, s.pkg, side) } } }
+    private fun end(s: Show, why: String?) { s.done = true; s.onEnd(why) }
+
+    /** Makes a place to draw in the show's window. Null when that worked, otherwise the reason. */
+    private fun open(s: Show): String? = runCatching {
+        check(ready()) { "no graphics" }; val e = eglCreateWindowSurface(display, config, s.target, intArrayOf(EGL_NONE), 0)
+        check(e != null && e != EGL_NO_SURFACE) { "no window to draw in, ${eglGetError()}" }; s.surface = e
+    }.exceptionOrNull()?.let { Log.w("Iris", "graphics", it); it.message ?: it.javaClass.simpleName }
+
+    private fun restart(): Boolean {
+        shows.forEach { s -> s.surface?.let { runCatching { eglDestroySurface(display, it) } }; s.surface = null }; drop()
+        return shows.filter { !it.done }.all { open(it) == null }
     }
 
     private fun cool() { handler.removeCallbacks(free); handler.postDelayed(free, KEEP_MS) }
     private val free = Runnable {
         if (shows.any { !it.done } || context == EGL_NO_CONTEXT) return@Runnable
         if (shows.isNotEmpty()) return@Runnable cool()
-        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT); eglDestroySurface(display, idle); eglDestroyContext(display, context); eglTerminate(display)
-        context = EGL_NO_CONTEXT; display = EGL_NO_DISPLAY; program = 0; at.clear(); textures.clear()
+        drop()
+    }
+    private fun drop() {
+        if (display != EGL_NO_DISPLAY) runCatching {
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT); if (idle != EGL_NO_SURFACE) eglDestroySurface(display, idle)
+            if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context); eglTerminate(display)
+        }
+        context = EGL_NO_CONTEXT; display = EGL_NO_DISPLAY; idle = EGL_NO_SURFACE; program = 0; at.clear(); textures.clear()
     }
 
     private fun ready(): Boolean {
-        if (broken) return false
         if (context != EGL_NO_CONTEXT) return true
         return runCatching {
             display = eglGetDisplay(EGL_DEFAULT_DISPLAY); val v = IntArray(2); check(eglInitialize(display, v, 0, v, 1))
@@ -144,7 +167,7 @@ object Gl {
             program = glCreateProgram(); glAttachShader(program, shader(GL_VERTEX_SHADER, VERTEX)); glAttachShader(program, shader(GL_FRAGMENT_SHADER, FRAGMENT)); glLinkProgram(program)
             val ok = IntArray(1); glGetProgramiv(program, GL_LINK_STATUS, ok, 0); check(ok[0] == GL_TRUE) { glGetProgramInfoLog(program) }
             glUseProgram(program); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-        }.onFailure { Log.e("Iris", "graphics setup failed", it); broken = true; context = EGL_NO_CONTEXT }.isSuccess
+        }.onFailure { Log.e("Iris", "graphics setup failed", it); drop() }.isSuccess
     }
 
     private fun shader(type: Int, src: String): Int {

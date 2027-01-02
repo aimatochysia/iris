@@ -57,27 +57,36 @@ class MainActivity : Activity() {
     private val undo = ArrayDeque<String>()
     private var last = ""
     private var show: Gl.Show? = null
-    private var preview: TextureView? = null
+    private var canvas: Surface? = null
+    private lateinit var preview: TextureView
     private lateinit var pages: ScrollView
     private lateinit var tabs: LinearLayout
+    private lateinit var bar: LinearLayout
     private lateinit var sceneName: android.widget.TextView
     private val stills = HashMap<String, Bitmap>()
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         b?.let { s -> tab = Tab.entries[s.getInt("tab")]; Store.scenes.find { it.id == s.getString("scene") }?.let { scene = it } }
-        if (!Allowed.listening(this) && b == null) tab = Tab.SETUP
+        if (b == null && (!Allowed.listening(this) || intent.getBooleanExtra("setup", false))) tab = Tab.SETUP
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(Listener.TEST_CHANNEL, "Test notifications", NotificationManager.IMPORTANCE_HIGH))
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false) else @Suppress("DEPRECATION") { window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION }
-        last = snapshot(); build()
+        last = snapshot(); build(); window.decorView.viewTreeObserver.addOnDrawListener { drawn = true }
     }
     override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putInt("tab", tab.ordinal); o.putString("scene", scene.id) }
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); build() }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (i.getBooleanExtra("setup", false)) { tab = Tab.SETUP; page(true) } }
     override fun onResume() {
-        super.onResume(); if (tab == Tab.SETUP) page(); StockPopups.apply(this, Allowed.listening(this))
+        super.onResume(); if (tab == Tab.SETUP) page(); Guard.sync(this); if (Build.VERSION.SDK_INT < 29) main.postDelayed(thaw, 1000)
         Updates.check(false) { r, _ -> if (r != null && !isDestroyed) offer(r) }
     }
-    override fun onPause() { super.onPause(); mark() }
+    override fun onPause() { super.onPause(); mark(); main.removeCallbacks(thaw) }
+    private var drawn = false
+    /** After the screen was off, Android 9 sometimes doesn't give a window its surface back, and then the page seems frozen. The preview always moves, so that shows here. Any change to the window makes it ask again. */
+    private val thaw: Runnable = object : Runnable { override fun run() { if (!drawn) window.attributes = window.attributes; drawn = false; main.postDelayed(this, 1000) } }
+    // the small copy of the screen would go on drawing behind other apps, and with the screen off
+    override fun onStop() { show?.let(Gl::detach); super.onStop() }
+    override fun onStart() { super.onStart(); val s = show; val c = canvas; if (s != null && c != null) Gl.attach(s, c, preview.width, preview.height) }
 
     // ---- frame: a small copy of this screen, and the page beside or below it
 
@@ -96,6 +105,7 @@ class MainActivity : Activity() {
         val panel = k.column().apply { background = GradientDrawable().apply { setColor(look.panel); val r = k.dp(28).toFloat(); cornerRadii = if (wide) floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r) else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }; clipToOutline = true }
         tabs = k.row().apply { setPadding(k.dp(10), k.dp(10), k.dp(10), k.dp(8)) }; panel.addView(tabs)
         pages = ScrollView(this).apply { isFillViewport = false; clipToPadding = false; setPadding(k.dp(18), k.dp(8), k.dp(18), k.dp(28)) }; panel.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
+        bar = k.row().apply { setPadding(k.dp(18), k.dp(8), k.dp(18), k.dp(10)); setBackgroundColor(look.well) }; panel.addView(bar)
         root.addView(panel, if (wide) LinearLayout.LayoutParams(0, -1, .58f) else LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root); page(true); root.requestApplyInsets()
     }
@@ -111,10 +121,10 @@ class MainActivity : Activity() {
         t.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             var surface: Surface? = null; var mine: Gl.Show? = null
             override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) {
-                val f = Surface(s); surface = f; mine = Gl.Show(scene, packageName, look.pick, real.density * small, 28 * real.density * small, loop = true); show = mine; Gl.attach(mine!!, f, w, h)
+                val f = Surface(s); surface = f; mine = Gl.Show(scene, packageName, look.pick, real.density * small, 28 * real.density * small, loop = true); show = mine; canvas = f; Gl.attach(mine!!, f, w, h)
             }
             override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) { mine?.let { Gl.resize(it, w, h) } }
-            override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { mine?.let { Gl.detach(it); if (show === it) show = null }; surface?.release(); return true }
+            override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { mine?.let { Gl.detach(it); if (show === it) { show = null; canvas = null } }; surface?.release(); return true }
             override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
         }
         holder.addView(screen, LinearLayout.LayoutParams(w.roundToInt(), h.roundToInt()))
@@ -133,8 +143,10 @@ class MainActivity : Activity() {
     }
 
     private fun play() { show?.let { Gl.replay(it, scene) }; sceneName.text = scene.name }
-    private fun sample() = Note("sample", packageName, "Iris", "Maya", "Are you close? We got the table by the window.", runCatching { val d = packageManager.getApplicationIcon(packageName); Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888).also { d.setBounds(0, 0, 144, 144); d.draw(android.graphics.Canvas(it)) } }.getOrNull(), 0xFF4A3FB5.toInt(), null)
-    private fun full() { if (Player.access == null && !Allowed.overlay(this)) { say("Allow drawing first, under Setup"); tab = Tab.SETUP; page(true) } else Player.show(sample(), scene) }
+    private fun full() {
+        if (Player.access == null && !Allowed.overlay(this)) { say("Allow drawing first, under Setup"); tab = Tab.SETUP; return page(true) }
+        Player.show(scene, packageName, again = true) { 0xFF4A3FB5.toInt() }.let { if (!it.played) say(it.text) }
+    }
 
     /** A real notification, so the whole path is tried. Five seconds is enough to lock the phone or turn the screen off. */
     private fun test() {
@@ -145,18 +157,27 @@ class MainActivity : Activity() {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "iris:test").acquire(6000)
         main.postDelayed({
             val n = Notification.Builder(app, Listener.TEST_CHANNEL).setSmallIcon(R.drawable.ic_note).setColor(0xFF4A3FB5.toInt()).setContentTitle("Maya").setContentText("Are you close? We got the table by the window.").setAutoCancel(true)
-                .setContentIntent(PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setTimeoutAfter(60_000).addExtras(Bundle().apply { putString(Listener.TEST_SCENE, id) }).build()
+                .setContentIntent(PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)).setTimeoutAfter(60_000).addExtras(Bundle().apply { putString(Listener.TEST_SCENE, id) }).build()
             app.getSystemService(NotificationManager::class.java).notify("test", System.currentTimeMillis().toInt(), n)
         }, 5000)
     }
-    override fun onRequestPermissionsResult(code: Int, p: Array<String>, r: IntArray) { if (code == 2 && Allowed.notify(this)) test() }
+    override fun onRequestPermissionsResult(code: Int, p: Array<String>, r: IntArray) {
+        // after two refusals Android no longer asks, and only its settings can change it
+        if (code == 2 && Allowed.notify(this)) test() else if (code == 3) if (Allowed.notify(this)) page() else if (!shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS")) open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }
     private fun say(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
     // ---- pages
 
     private fun page(top: Boolean = false) {
-        tabs.removeAllViews()
-        Tab.entries.forEach { t -> tabs.addView(k.text(t.label, 15f, if (t == tab) look.on else look.sub, true).apply { gravity = Gravity.CENTER; minHeight = k.dp(48); isSelected = t == tab; background = k.touch(round(if (t == tab) look.pick else 0, 18f), 18f); setOnClickListener { tab = t; page(true) } }, LinearLayout.LayoutParams(0, -2, 1f)) }
+        // a tap would get lost on a tab that is just being replaced
+        if (tabs.tag != tab) { tabs.tag = tab; tabs.removeAllViews(); Tab.entries.forEach { t -> tabs.addView(k.text(t.label, 15f, if (t == tab) look.on else look.sub, true).apply { gravity = Gravity.CENTER; minHeight = k.dp(48); isSelected = t == tab; background = k.touch(round(if (t == tab) look.pick else 0, 18f), 18f); setOnClickListener { tab = t; page(true) } }, LinearLayout.LayoutParams(0, -2, 1f)) } }
+        // stays in sight below the scenes, however far down the chosen one is
+        bar.removeAllViews(); bar.visibility = if (tab == Tab.SCENES) View.VISIBLE else View.GONE
+        if (tab == Tab.SCENES) {
+            bar.addView(k.column().apply { addView(k.text(scene.name, 15f, bold = true)); addView(k.text(timesOf(scene.id, Store.rules, Store.bands), 14f, look.sub)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = k.dp(10) })
+            if (Store.bands.any { it.to != scene.id }) bar.addView(k.button("Use for all", true) { useForAll(scene) })
+        }
         val y = pages.scrollY; pages.removeAllViews()
         pages.addView(when (tab) { Tab.SCENES -> scenes(); Tab.EDIT -> edit(); Tab.RULES -> rules(); Tab.SETUP -> setup() }); pages.post { pages.scrollTo(0, if (top) 0 else y) }
     }
@@ -167,7 +188,7 @@ class MainActivity : Activity() {
     private fun changed() { mark(); page(); play() }
 
     private fun scenes(): View = k.column().apply {
-        addView(k.title("Scenes")); addView(k.text("Tap one to play it. Change it under Edit.", 15f, look.sub))
+        addView(k.title("Scenes")); addView(k.text("Tap one to play it. Change it under Edit, and choose when it plays under Rules.", 15f, look.sub))
         val grid = Flow(context, k.dp(12), k.dp(104))
         Store.scenes.forEach { s ->
             grid.addView(k.column().apply {
@@ -189,8 +210,12 @@ class MainActivity : Activity() {
     private fun menu(s: Scene) = pickOne(s.name, listOf("Duplicate", "Copy settings", "Delete")) { i ->
         when (i) { 0 -> { val c = s.copy().also { it.name = s.name + " copy" }; Store.scenes.add(Store.scenes.indexOf(s) + 1, c); select(c) }; 1 -> copy(s); 2 -> delete(s) }; Store.save(); page()
     }
+    private fun useForAll(s: Scene) {
+        fun go() { Store.bands.clear(); Store.bands += Band(0, s.id); Store.save(); page() }
+        if (Store.bands.size < 2) go() else ask("Play “${s.name}” for all notifications? This replaces your times of day." + if (Store.rules.any { it.value.isNotBlank() }) " The special cases under Rules still come first." else "", "Use it", ::go)
+    }
     private fun delete(s: Scene) { if (Store.scenes.size == 1) return say("Keep at least one scene"); Store.scenes.remove(s); if (scene === s) select(Store.scenes.first()) }
-    private fun copy(s: Scene) { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Iris scene", s.json().toString(1))); say("Copied") }
+    private fun copy(s: Scene) = clip("Iris scene", s.json().toString(1))
     private fun paste() {
         val t = getSystemService(ClipboardManager::class.java).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
         val s = runCatching { Scene.of(JSONObject(t), newId = true) }.getOrNull() ?: return say("Copy a scene's settings first, here or in the mockup")
@@ -212,7 +237,6 @@ class MainActivity : Activity() {
         all.addView(slide("Speed", .3f, 3f, .1f, floatArrayOf(s.pace), { String.format(Locale.US, "%.1f×", it[0]) }) { s.pace = it[0] })
         all.addView(slide("Opacity", .1f, 1f, .05f, floatArrayOf(s.alpha), { pc(it[0]) }) { s.alpha = it[0] })
         if (s.layers.any { it.motion.travels }) all.addView(slide("Uneven start and end", 0f, 1f, .05f, floatArrayOf(s.uneven), { pc(it[0]) }) { s.uneven = it[0] })
-        add(k.text("Message card", 15f)); add(k.choice("Message card", s.card.label) { pickOne("Message card", Card.entries.map { it.label }) { s.card = Card.entries[it]; changed() } }, top = 4)
 
         add(k.head("Layers, all playing together"))
         s.layers.forEachIndexed { i, x ->
@@ -298,8 +322,8 @@ class MainActivity : Activity() {
         add(k.button("Add a rule", true) { Store.rules += Rule(Test.APP, "", ANY); Store.save(); page() }, w = -2, top = 10)
         add(k.head("By time of day")); Store.bands.sortBy { it.start }
         Store.bands.forEachIndexed { i, b ->
-            val r = k.row(); add(r, top = 8); val t = "%02d:%02d".format(b.start / 60, b.start % 60)
-            r.addView(k.choice("From", t) { TimePickerDialog(context, { _, h, mi -> b.start = h * 60 + mi; Store.save(); page() }, b.start / 60, b.start % 60, true).show() })
+            val r = k.row(); add(r, top = 8); val t = b.clock
+            if (Store.bands.size > 1) r.addView(k.choice("From", t) { TimePickerDialog(context, { _, h, mi -> b.start = h * 60 + mi; Store.save(); page() }, b.start / 60, b.start % 60, true).show() }) else r.addView(k.text("All day", 16f))
             r.addView(k.choice("Plays", Store.nameOf(b.to)) { pickScene { b.to = it; Store.save(); page() } }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = k.dp(8) })
             if (Store.bands.size > 1) r.addView(k.text("✕", 18f).apply { gravity = Gravity.CENTER; contentDescription = "Remove $t"; setOnClickListener { Store.bands.removeAt(i); Store.save(); page() } }, LinearLayout.LayoutParams(k.dp(48), k.dp(48)))
         }
@@ -314,36 +338,85 @@ class MainActivity : Activity() {
 
     private fun setup(): View = k.column().apply {
         val c = context; addView(k.title("Setup")); addView(k.text("Each of these is asked for once.", 15f, look.sub))
-        fun step(name: String, about: String, ok: Boolean, label: String = "Allow", go: () -> Unit) {
+        /** [ok] is null when Iris can't tell. */
+        fun step(name: String, about: String, ok: Boolean?, label: String = "Allow", go: () -> Unit) {
             val r = k.row().apply { setPadding(0, k.dp(12), 0, k.dp(12)) }; add(r)
-            r.addView(k.column().apply { addView(k.text(if (ok) "✓  $name" else name, 16f, bold = true)); addView(k.text(about, 15f, look.sub)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = k.dp(12) })
-            if (!ok) r.addView(k.button(label, true) { go() }); addView(k.line())
+            r.addView(k.column().apply { addView(k.text(if (ok == true) "✓  $name" else name, 16f, bold = true)); addView(k.text(about, 15f, look.sub)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = k.dp(12) })
+            if (ok != true) r.addView(k.button(label, ok == false) { go() }); addView(k.line())
         }
-        step("Notification access", "Lets Iris see that a notification arrived, and from whom.", Allowed.listening(c)) { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        step("Accessibility", "Draws over any app and in front of the lock screen. Iris only draws and reads no screen content.", Allowed.access(c)) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-        if (Build.VERSION.SDK_INT >= 33 && (!Allowed.access(c) || !Allowed.listening(c))) step("Greyed out?", "Android blocks these for apps installed from a file. Open App info, tap the three dots, then “Allow restricted settings”.", false, "App info") { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
-        if (!Allowed.access(c)) step("Draw over other apps", "A fallback without Accessibility. It can't show on the lock screen.", Allowed.overlay(c)) { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
-        step("Keep running", "Stops Android from putting Iris to sleep.", getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) { open(@SuppressLint("BatteryLife") Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+        fun state(): List<Boolean> { val heard = Allowed.listening(c); val draws = Allowed.access(c); return listOf(heard, Health.stuck(Listener.connected, heard), draws, Health.stuck(Player.access, draws)) }
+        val now = state(); val (heard, deaf, draws, lost) = now; val overlay = Allowed.overlay(c)
+        // whatever was just switched on may be connected a moment after this page shows
+        main.postDelayed({ if (!isDestroyed && tab == Tab.SETUP && state() != now) page() }, 2500)
+        step("Notification access", if (deaf) "It is on, but Android has not connected it. Turn it off and on again, or restart the phone." else "Lets Iris see that a notification arrived, and from whom.", heard && !deaf, if (deaf) "Fix" else "Allow") { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        step("Accessibility", if (lost) "It is on, but Android has not connected it. Turn it off and on again." else "Needed for the lock screen and for when the screen is off. Iris only draws and reads no screen content.", draws && !lost, if (lost) "Fix" else "Allow") {
+            if (lost && Allowed.secure(c)) { Health.turnOn(c); say("Switched off and on"); main.postDelayed({ if (!isDestroyed && tab == Tab.SETUP) page() }, 3000) } else open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        step("Draw over other apps", "Keeps the phone's own pop-up in front of the effect, so you can read it.", overlay) { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+        if (Build.VERSION.SDK_INT >= 33 && !(draws && heard && overlay)) step("Greyed out?", "Android blocks these for apps installed from a file. Open App info, tap the three dots, then “Allow restricted settings”.", false, "App info") { open(appInfo()) }
+        step("Keep running", "Stops Android from putting Iris to sleep.", Allowed.unrestricted(c)) { open(@SuppressLint("BatteryLife") Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+        if (Build.MANUFACTURER.equals("samsung", true)) step("Never sleeping apps", "Samsung also puts apps to sleep that you don't open for a few days. Add Iris to this list. Iris can't see whether it is on it.", null, "Open") { neverSleep() }
+        if (!Allowed.screenOn(c)) step("Turn the screen on", "Switched off for Iris, so nothing plays while the screen is off.", false) { open(Intent("android.settings.TURN_SCREEN_ON_SETTINGS")) }
+        if (!Allowed.notify(c)) step("Notifications from Iris", "Only to tell you when Android has switched something off, and for the test.", false) { requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 3) }
 
-        add(k.head("The phone's own pop-ups"))
-        if (Allowed.secure(c)) add(k.switch("Silence them", "Iris takes their place. Notifications still arrive in the shade with their sound. Turn this off before uninstalling Iris.", Store.silence) { Store.silence = it; Store.save(); StockPopups.apply(c, Allowed.listening(c)) })
-        else {
-            add(k.text("One command from a computer lets Iris switch these off, so you don't get both. USB debugging must be on, and Auto Blocker off.", 15f, look.sub)); val cmd = "adb shell pm grant $packageName android.permission.WRITE_SECURE_SETTINGS"
-            add(k.text(cmd, 14f).apply { typeface = android.graphics.Typeface.MONOSPACE; background = round(look.well, 14f); setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12)); setTextIsSelectable(true) }, top = 10)
-            val r = Flow(c, k.dp(8)); add(r, top = 8); r.addView(k.button("Copy command") { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("command", cmd)); say("Copied") }); r.addView(k.button("Turn them off by hand") { open(Intent("android.settings.NOTIFICATION_SETTINGS")) })
-        }
+        crash(this)
+
+        add(k.head("Lately"))
+        fun line(l: Diary.Line) = (if (l.app.isEmpty()) "Iris" else appName(l.app)) to Diary.time(l.at) + ", " + l.what + if (l.times > 1) " (${l.times} times)" else ""
+        val lately = Diary.recent(); if (lately.isEmpty()) add(k.text("Every notification shows up here, with the reason when nothing played. What it says is not kept.", 15f, look.sub))
+        lately.take(6).forEach { l -> val (who, what) = line(l); add(k.text(who, 15f, bold = true), top = 6); add(k.text(what, 15f, look.sub)) }
+        if (lately.isNotEmpty()) { val r = Flow(c, k.dp(8)); add(r, top = 10); r.addView(k.button("Show all") { AlertDialog.Builder(c).setTitle("Lately").setMessage(lately.joinToString("\n\n") { line(it).run { "$first\n$second" } }).setPositiveButton("OK", null).show() }); r.addView(k.button("Copy") { clip("Iris", Diary.text(name = ::appName)) }) }
 
         add(k.head("When to play"))
         fun sw(n: String, a: String?, v: Boolean, f: (Boolean) -> Unit) = add(k.switch(n, a, v) { f(it); Store.save() })
-        sw("Iris is on", null, Store.on) { Store.on = it; StockPopups.apply(c, Allowed.listening(c)) }
+        sw("Iris is on", null, Store.on) { Store.on = it; Guard.sync(c) }
         sw("On the lock screen", null, Store.lockScreen) { Store.lockScreen = it }
-        sw("When the screen is off", "Wakes the screen to black, plays, then turns it off again. Best on AMOLED screens, since an LCD still glows.", Store.screenOff) { Store.screenOff = it }
-        sw("Hide the message while locked", "Shows only which app it came from.", Store.hideText) { Store.hideText = it }
+        add(k.switch("When the screen is off", "Turns the screen on, plays over the lock screen, and turns it off again.", Store.screenOff) { Store.screenOff = it; Store.save(); page() })
+        if (Store.screenOff) sw("On black", "Hides the lock screen while the effect plays. Best on AMOLED screens, since an LCD still glows.", Store.black) { Store.black = it }
         sw("Also for notifications that don't pop up", "Anything that makes a sound. Silent ones never play.", Store.quiet) { Store.quiet = it }
         sw("Pause in battery saver", null, Store.saver) { Store.saver = it }
 
+        add(k.head("Reading aloud"))
+        add(k.switch("Read messages aloud", "With the phone's own voice, after the notification sound. Not while the phone is silent or in a call.", Store.voice) { Store.voice = it; Store.save(); page() })
+        if (Store.voice) {
+            add(k.choice("Read aloud", Store.voiceFor.label) { pickOne("Read aloud", Aloud.entries.map { it.label }) { Store.voiceFor = Aloud.entries[it]; Store.save(); page() } }, top = 4)
+            if (Store.voiceFor == Aloud.CHOSEN) { val r = Flow(c, k.dp(8)); add(r, top = 8)
+                fun set(l: List<String>) { Store.voiceApps = l; Store.save(); page() }
+                Store.voiceApps.forEach { a -> r.addView(k.button(appName(a) + "  ✕") { set(Store.voiceApps - a) }.apply { contentDescription = "Remove ${appName(a)}" }) }
+                r.addView(k.button("Add an app", true) { pickApp { set((Store.voiceApps + it).distinct()) } }) }
+            sw("Read the message too", "Turned off, it only says who wrote.", Store.voiceWhole) { Store.voiceWhole = it }
+            sw("Only with headphones", "Wired or Bluetooth.", Store.voiceHeadphones) { Store.voiceHeadphones = it }
+            add(k.button("Try the voice") { Voice.say(c, aloud("Iris", "Maya", "", "Are you close? We got the table by the window.", Store.voiceWhole)) }, w = -2, top = 6)
+        }
+
+        add(k.head("Repair itself")); if (Allowed.secure(c)) add(k.text("✓  Iris may turn Accessibility on again by itself after Android has switched it off.", 15f, look.sub))
+        else {
+            add(k.text("Optional. Battery savers sometimes switch Accessibility off. After one command from a computer, Iris turns it on again by itself. USB debugging must be on, and Auto Blocker off.", 15f, look.sub)); val cmd = "adb shell pm grant $packageName android.permission.WRITE_SECURE_SETTINGS"
+            add(k.text(cmd, 14f).apply { typeface = android.graphics.Typeface.MONOSPACE; background = round(look.well, 14f); setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12)); setTextIsSelectable(true) }, top = 10)
+            add(k.button("Copy command") { clip("command", cmd) }, w = -2, top = 8)
+        }
+
         add(k.head("Updates")); add(k.text("You have version ${BuildConfig.VERSION_NAME}.", 15f, look.sub)); sw("Look for new versions once a day", "Iris always asks before it downloads anything.", Store.updates) { Store.updates = it }
         add(k.button("Check now") { say("Looking…"); Updates.check(true) { r, e -> if (!isDestroyed) if (r != null) offer(r) else say(e ?: "You have the newest version") } }, w = -2, top = 6)
+    }
+
+    /** What is left of the last crashes, for the user to look at, copy or send. */
+    private fun crash(page: LinearLayout) {
+        val all = Crashes.all(); val f = all.firstOrNull() ?: return; val box = k.column().apply { background = round(look.well, 18f); setPadding(k.dp(14), k.dp(14), k.dp(14), k.dp(14)) }; page.add(box, top = 18)
+        val ended = Crashes.ended(f); box.addView(k.text((if (ended) "Iris crashed " else "Iris had a problem ") + Diary.time(Crashes.at(f)) + if (all.size > 1) ", and ${all.size - 1} more before that" else "", 16f, bold = true))
+        box.addView(k.text((if (ended) "It started again by itself." else "It kept running.") + " The report says what went wrong, not what your notifications say or which apps they are from. An issue on GitHub is public.", 15f, look.sub))
+        val r = Flow(this, k.dp(8)); box.add(r, top = 10)
+        r.addView(k.button("Open a GitHub issue", true) { clip("Iris crash report", f.readText()); open(Intent(Intent.ACTION_VIEW, Crashes.issue(f))) })
+        r.addView(k.button("Copy the report") { clip("Iris crash report", f.readText()) })
+        r.addView(k.button("Show it") { AlertDialog.Builder(this).setTitle("Crash report").setMessage(f.readText()).setPositiveButton("OK", null).show() })
+        r.addView(k.button("Remove") { Crashes.clear(); page() })
+    }
+    private fun clip(label: String, s: String) { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, s)); say("Copied") }
+    private fun appInfo() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+    /** Samsung's own page for this, which older versions don't have. There the app's battery settings are the next best place. */
+    private fun neverSleep() {
+        val i = Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY").setPackage("com.samsung.android.lool").putExtra("activity_type", 2)
+        runCatching { startActivity(i) }.onFailure { say("Open Battery here and choose Unrestricted"); open(appInfo()) }
     }
     private fun open(i: Intent) { runCatching { startActivity(i) }.onFailure { say("This device has no such settings page") } }
 
@@ -352,7 +425,8 @@ class MainActivity : Activity() {
     private fun offer(r: Updates.Release) {
         AlertDialog.Builder(this).setTitle("Iris ${r.version} is ready").setMessage("You have ${BuildConfig.VERSION_NAME}.\n\n${r.notes}".trim()).setPositiveButton("Update") { _, _ ->
             if (!Updates.possible) return@setPositiveButton say("This build can't check signatures, so it can't update itself")
-            if (!packageManager.canRequestPackageInstalls()) { say("Allow Iris to install its updates, then tap Update again"); Store.checked = 0; return@setPositiveButton open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
+            // saved, because Android 11 closes the app when this permission is given
+            if (!packageManager.canRequestPackageInstalls()) { say("Allow Iris to install its updates, then tap Update again"); Store.checked = 0; Store.save(); return@setPositiveButton open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
             val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }; val box = FrameLayout(this).apply { setPadding(k.dp(24), k.dp(16), k.dp(24), 0); addView(bar) }
             val d = AlertDialog.Builder(this).setTitle("Getting ${r.version}").setView(box).setCancelable(false).show()
             Updates.fetch(this, r, { bar.progress = (it * 1000).toInt() }) { e -> if (!isDestroyed) { d.dismiss(); if (e != null) say(e) } }

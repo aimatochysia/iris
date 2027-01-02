@@ -6,6 +6,7 @@ Notification effects for Android, drawn by its own engine: clouds, rain, bubbles
 - **Several effects at once.** A scene is a stack of layers. Each layer has its own pictures, movement, direction, amount, easing, colour and start. Speed, opacity and how unevenly pictures start and end can also be set for the whole scene.
 - **The right scene at the right time.** Rules choose by word, person or app, and otherwise by time of day.
 - **Everywhere.** Over any app, on the lock screen and with the screen off, on phones and tablets, upright or sideways.
+- **Your phone's own pop-ups stay.** Iris only adds the effect, and the pop-up stays in front of it. If you like, Iris also reads messages aloud.
 
 ## Install
 
@@ -13,19 +14,20 @@ Android 9 or newer. Download `iris-x.y.z.apk` from [Releases](https://github.com
 
 Then open Iris and go through **Setup**. On Android 13 and newer, the two main permissions stay greyed out until you open **App info > ⋮ > Allow restricted settings**.
 
-### Turning off the phone's own pop-ups
+### When an effect doesn't play
 
-Iris can switch them off while it is running. Android only allows that after one command from a computer with [adb](https://developer.android.com/tools/adb):
+**Setup > Lately** lists the last notifications and why each one did or didn't play. The usual reasons:
 
-```
-adb shell pm grant io.github.aimatochysia.iris android.permission.WRITE_SECURE_SETTINGS
-```
+- **The phone put Iris to sleep.** Allow **Setup > Keep running**. On Samsung, also add Iris to **Never sleeping apps** (Settings > Battery > Background usage limits).
+- **Accessibility was switched off.** Some battery savers do that, and without it nothing can be drawn on the lock screen. Iris tells you when it happens. After one command from a computer with [adb](https://developer.android.com/tools/adb), it turns Accessibility on again by itself:
 
-Then turn on **Setup > Silence them**. Turn it off again before you uninstall Iris, or the pop-ups stay off. If that happens, this brings them back:
+  ```
+  adb shell pm grant io.github.aimatochysia.iris android.permission.WRITE_SECURE_SETTINGS
+  ```
 
-```
-adb shell settings put global heads_up_notifications_enabled 1
-```
+- **The notification was silent**, or Do not disturb was on.
+
+Iris starts with the phone and comes back by itself after a crash. Android wants a small notification for that, "Iris is on", which you can hide in the phone's settings. After a crash, Setup shows a report that you can copy or open as an [issue](https://github.com/aimatochysia/iris/issues) here. It leaves out what your notifications say and which apps they are from.
 
 ### Updates
 
@@ -37,7 +39,7 @@ minisign -Vm iris-x.y.z.apk -P RWQyBWTBWGbF560GhVM+i8H4Z1fuckt6RHJMXwzHcqIrjyyhL
 
 ### Privacy
 
-Notifications are read on the device to choose and show an effect. They are never stored or sent. The only connection Iris makes is to GitHub, for updates.
+Notifications are read on the device to choose and show an effect. What they say is never stored or sent. The list under Setup keeps only the time, the app and what Iris did, on the phone. Reading aloud is off until you turn it on, and uses the phone's own text-to-speech. The only connection Iris makes is to GitHub, for updates.
 
 ## How it works
 
@@ -46,7 +48,9 @@ Everything is Kotlin and Android's own libraries, with no dependencies and no na
 | File | What it does |
 | --- | --- |
 | `Gl.kt`, `Shaders.kt` | The engine. One thread draws all layers. The graphics chip works out where every picture is from its number and the time, so a frame costs the processor almost nothing, and nothing runs between effects. |
-| `Services.kt`, `Player.kt`, `CardView.kt` | Receive a notification, choose a scene, and show the effect and the message. |
+| `Services.kt`, `Alerts.kt`, `Player.kt` | Receive a notification, decide whether the phone alerts for it, and show the effect. |
+| `Guard.kt`, `Crashes.kt`, `Diary.kt` | Keep Iris running, keep crash reports, and remember why an effect did or didn't play. |
+| `Voice.kt` | Reads messages aloud. |
 | `Model.kt`, `Presets.kt`, `Store.kt`, `Pics.kt` | Scenes, rules, settings and pictures. |
 | `MainActivity.kt`, `Ui.kt` | The app's screens. |
 | `Updates.kt`, `Minisign.kt` | Finding, checking and installing a new version. |
