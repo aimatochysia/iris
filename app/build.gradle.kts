@@ -33,7 +33,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // without the release key (pull requests, your own machine) the debug key signs, so the same build can still be tried
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }

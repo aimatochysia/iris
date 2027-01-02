@@ -18,6 +18,10 @@ class IrisTest {
         assertEquals("storm", at(600, text = "URGENT, call", r = arrayOf(word, person))); assertEquals("petals", at(600, r = arrayOf(word, person, app)))
         assertEquals(NONE, at(600, title = "Leo", r = arrayOf(word, person, app))); assertEquals("morning", at(600, title = "Leo", pkg = "mail", r = arrayOf(word, person, app)))
     }
+    @T fun `a person is also found in a group chat`() {
+        val r = listOf(Rule(Test.PERSON, "maya", "petals"))
+        assertEquals("petals", choose(r, bands, "chat", "Family", "hi", 600, "Maya").to); assertEquals("morning", choose(r, bands, "chat", "Family", "hi", 600, "Leo").to)
+    }
     @T fun `a rule that isn't filled in never matches`() = assertEquals("morning", at(600, r = arrayOf(Rule(Test.WORD, " ", "storm"))))
     @T fun `no bands plays any scene`() = assertEquals(ANY, choose(emptyList(), emptyList(), "", "", "", 0).to)
 
@@ -40,7 +44,7 @@ class IrisTest {
     }
     @T fun `a scene from the mockup pastes in`() {
         val s = Scene.of(JSONObject("""{"iris":1,"name":"Mine","dur":7,"card":"card","layers":[{"name":"Clouds","motion":"stream","imgs":["☁️"],"count":11,"size":[92,28],"speed":[1,1.5],"dir":-90,"area":"top","tint":"#ff5fa2","rev":true}]}"""))
-        val l = s.layers.single(); assertEquals(Card.CARD, s.card); assertEquals(Motion.STREAM, l.motion); assertEquals(28f, l.sizeMin); assertEquals(92f, l.sizeMax); assertEquals(270f, l.dir); assertEquals(Area.TOP, l.area); assertTrue(l.reverse)
+        val l = s.layers.single(); assertEquals(Motion.STREAM, l.motion); assertEquals(28f, l.sizeMin); assertEquals(92f, l.sizeMax); assertEquals(270f, l.dir); assertEquals(Area.TOP, l.area); assertTrue(l.reverse)
     }
     @T fun `pasted numbers are held to safe ranges`() {
         val l = Layer.of(JSONObject("""{"count":999999,"size":[-5,1e9],"alpha":7,"motion":"nope","imgs":[],"tint":"javascript"}"""))
@@ -53,6 +57,12 @@ class IrisTest {
         assertEquals("Plays from 06:00 and 17:00", timesOf("a", word, day)); assertEquals("Plays for a special case", timesOf("storm", word, day)); assertEquals("Not used yet", timesOf("storm", empty, day))
         assertEquals("Plays for all notifications", timesOf("a", empty, listOf(Band(0, "a")))); assertEquals("Plays for all, except special cases", timesOf("a", word, listOf(Band(0, "a"))))
         assertEquals("Plays when it is picked at random", timesOf("c", word, day + Band(0, ANY)))
+    }
+
+    @T fun `reading aloud says who, where and what`() {
+        assertEquals("Maya: See you there", aloud("Chat", "Maya", "Maya", "See you\n there", true)); assertEquals("Maya, Family: hi", aloud("Chat", "Family", "Maya", "hi", true))
+        assertEquals("Maya", aloud("Chat", "Maya", "", "secret", false)); assertEquals("Chat", aloud("Chat", "", "", "", true)); assertEquals("Chat: look link now", aloud("Chat", " ", "", "look https://example.com/a?b=c now", true))
+        assertTrue(aloud("Chat", "Maya", "", "word ".repeat(500), true).length < 320)
     }
 
     @T fun `versions compare by number`() {

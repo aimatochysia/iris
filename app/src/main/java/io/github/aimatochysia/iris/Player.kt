@@ -2,9 +2,7 @@ package io.github.aimatochysia.iris
 
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
-import android.app.PendingIntent
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Point
@@ -14,112 +12,141 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.RoundedCorner
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams.*
 import kotlin.math.min
 
-class Note(val key: String, val pkg: String, val app: String, val title: String, val text: String, val icon: Bitmap?, val color: Int, val open: PendingIntent?, val actions: List<Pair<String, PendingIntent>> = emptyList())
+/** How a request to play went, in words for the list of recent notifications. */
+class Outcome(val played: Boolean, val text: String)
 
-/** Puts an effect and its message card on the screen, and takes both off again. Main thread only. */
+/** Puts an effect on the screen and takes it off again. Main thread only. */
 object Player {
     var access: AccessibilityService? = null
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
+    private val power by lazy { app.getSystemService(PowerManager::class.java) }
+    private val lock by lazy { app.getSystemService(KeyguardManager::class.java) }
+    private val screen by lazy { app.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY) }
     private var now: Playing? = null
+    private var offAt = 0L
     fun init(c: Context) { app = c.applicationContext }
 
-    private class Playing(val wm: WindowManager, val type: Int, val note: Note, val scene: Scene, val show: Gl.Show, val woke: PowerManager.WakeLock?) {
-        var stage: View? = null
-        var card: CardView? = null
+    /** [woke] is there when the screen was off and Iris turned it on. */
+    private class Playing(val scene: Scene, val pkg: String, val wm: WindowManager, val stage: SurfaceView, val woke: PowerManager.WakeLock?) {
+        lateinit var show: Gl.Show
+        var since = SystemClock.elapsedRealtime(); var lit = woke == null; var locked = false; var touched = false
     }
 
-    fun show(note: Note, scene: Scene) {
-        val pm = app.getSystemService(PowerManager::class.java); val dark = !pm.isInteractive || now?.woke != null // still dark when the last effect woke the screen
-        val locked = app.getSystemService(KeyguardManager::class.java).isKeyguardLocked; val service = access
-        if (dark && (!Store.screenOff || service == null)) return
-        // only an accessibility window can sit in front of the lock screen
-        if (locked && !dark && (!Store.lockScreen || service == null)) return
-        if (service == null && !Allowed.overlay(app)) return
-        if (Store.saver && pm.isPowerSaveMode) return
+    fun show(scene: Scene, pkg: String, again: Boolean = false, tint: () -> Int): Outcome {
+        fun no(why: String) = Outcome(false, "No effect: $why")
+        // while an effect plays that turned the screen on, the screen still counts as off
+        val last = now; val dark = !power.isInteractive || last?.woke != null && !last.touched || SystemClock.elapsedRealtime() - offAt < 1500; val locked = lock.isKeyguardLocked; val service = access
+        when {
+            !again && last != null && last.scene === scene && SystemClock.elapsedRealtime() - last.since < scene.seconds * 600 -> return Outcome(true, "“${scene.name}” was already playing")
+            dark && !Store.screenOff -> return no("the screen was off")
+            locked && !dark && !Store.lockScreen -> return no("the phone was locked")
+            (dark || locked) && service == null -> return no("Accessibility is not connected, and only that can draw over the lock screen")
+            service == null && !Allowed.overlay(app) -> return no("Iris may not draw over other apps yet")
+            Store.saver && power.isPowerSaveMode -> return no("battery saver is on")
+        }
         stop(false)
+        // Over an open app a normal overlay is better, because the phone's own pop-up sits in front of it and stays readable. Only accessibility can cover the lock screen.
+        for (c in if (dark || locked) listOf(service) else listOf(app.takeIf(Allowed::overlay), service)) try {
+            put(c ?: continue, scene, pkg, tint, dark)
+            return Outcome(true, "Played “${scene.name}”" + if (dark) ", the screen was off" else if (locked) ", on the lock screen" else "")
+        } catch (e: Exception) { Log.w("Iris", "window", e) }
+        return no("Android refused the window")
+    }
 
-        val ctx: Context = service ?: if (Build.VERSION.SDK_INT >= 30) app.createDisplayContext(app.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)).createWindowContext(TYPE_APPLICATION_OVERLAY, null) else app
-        val wm = ctx.getSystemService(WindowManager::class.java); val type = if (service != null) TYPE_ACCESSIBILITY_OVERLAY else TYPE_APPLICATION_OVERLAY
-        @Suppress("DEPRECATION") val woke = if (!dark) null else pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "iris:show").apply { setReferenceCounted(false) }
-        val dp = app.resources.displayMetrics.density; val size = size(wm)
+    private fun put(c: Context, scene: Scene, pkg: String, tint: () -> Int, dark: Boolean) {
+        val over = c is AccessibilityService; val black = dark && Store.black
+        val ctx = if (!over && Build.VERSION.SDK_INT >= 30) app.createDisplayContext(screen).createWindowContext(TYPE_APPLICATION_OVERLAY, null) else c
+        val wm = ctx.getSystemService(WindowManager::class.java); val dp = app.resources.displayMetrics.density; val size = size(wm); val stage = SurfaceView(ctx)
+        // two ways to turn the screen on, because Android has been making each of them harder: this one, and the flag on the window
+        @Suppress("DEPRECATION") val woke = if (!dark) null else power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "iris:show").apply { setReferenceCounted(false) }
+        val p = Playing(scene, pkg, wm, stage, woke)
         // more than 1080 pixels across can't be told apart in motion, so larger tablets draw smaller and the display scales it up for free
-        val scale = min(1f, 1080f / min(size.x, size.y))
-        lateinit var p: Playing
-        val show = Gl.Show(scene, note.pkg, note.color, dp * scale, corner(wm, dp) * scale) { main.post { if (now === p) stop(true) } }
-        p = Playing(wm, type, note, scene, show, woke); now = p
-
-        val stage = SurfaceView(ctx); stage.setZOrderOnTop(true); stage.holder.setFormat(PixelFormat.TRANSLUCENT)
-        if (scale < 1f) stage.holder.setFixedSize((size.x * scale).toInt(), (size.y * scale).toInt())
+        val scale = scale(size)
+        p.show = Gl.Show(scene, pkg, if (scene.layers.any { it.tint == "app" && !it.off }) tint() else 0, dp * scale, corner(wm, dp) * scale, waiting = dark) { why ->
+            main.post { if (now === p) { if (why != null) Diary.note("Drawing failed: $why", pkg); stop(true) } }
+        }
+        stage.setZOrderOnTop(true); stage.holder.setFormat(PixelFormat.TRANSLUCENT); fit(stage, size, scale)
         stage.holder.addCallback(object : SurfaceHolder.Callback {
             var on = false
             override fun surfaceCreated(h: SurfaceHolder) {}
-            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) { if (on) Gl.resize(show, w, hh) else { on = true; Gl.attach(show, h.surface, w, hh) } }
-            override fun surfaceDestroyed(h: SurfaceHolder) { Gl.detach(show) }
+            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, hh: Int) { if (on) Gl.resize(p.show, w, hh) else { on = true; Gl.attach(p.show, h.surface, w, hh) } }
+            override fun surfaceDestroyed(h: SurfaceHolder) { on = false; Gl.detach(p.show) }
         })
-        p.stage = stage
-        val lp = params(p, size.x, size.y).apply {
-            gravity = Gravity.TOP or Gravity.START
-            if (dark) stage.setBackgroundColor(Color.BLACK) // the effect plays on black, as if the display were still off
-            else {
-                flags = flags or FLAG_NOT_TOUCHABLE
-                if (service == null && Build.VERSION.SDK_INT >= 31) alpha = app.getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch
+        if (black) stage.setBackgroundColor(Color.BLACK) // as if the display were still off
+        // touching the phone keeps the screen on afterwards, and ends the black at once
+        stage.setOnTouchListener { _, e -> p.touched = p.touched || black || e.actionMasked == MotionEvent.ACTION_OUTSIDE; if (black) stop(true); black }
+
+        val long = (scene.seconds * 1000).toLong() + LIGHT_MS
+        if (!black) woke?.acquire(long + 3000)
+        try { wm.addView(stage, params(if (over) TYPE_ACCESSIBILITY_OVERLAY else TYPE_APPLICATION_OVERLAY, size, dark, !black, over)) } catch (e: Exception) { if (woke?.isHeld == true) woke.release(); throw e }
+        if (black) woke?.acquire(long + 3000) // in this order, or the lock screen flashes by
+        now = p; if (dark) light(p, SystemClock.elapsedRealtime()) else begin(p)
+    }
+
+    /** Waits for the screen, which takes a moment to turn on. Otherwise the start of the effect would play in the dark. */
+    private fun light(p: Playing, since: Long) {
+        if (now !== p) return; val waited = SystemClock.elapsedRealtime() - since
+        when {
+            power.isInteractive && (screen.state == Display.STATE_ON || waited > LIGHT_MS / 2) -> {
+                p.lit = true; p.locked = lock.isKeyguardLocked; Gl.go(p.show); begin(p)
+                // left in place, this flag would turn the screen on again after the user turns it off
+                val lp = p.stage.layoutParams as WindowManager.LayoutParams; @Suppress("DEPRECATION") run { lp.flags = lp.flags and FLAG_TURN_SCREEN_ON.inv() }; runCatching { p.wm.updateViewLayout(p.stage, lp) }
             }
+            waited < LIGHT_MS -> main.postDelayed({ light(p, since) }, 40)
+            else -> { Diary.note("The phone did not let Iris turn the screen on", p.pkg); stop(false) }
         }
-        // a touch while the display was off keeps it on and hands over to the lock screen
-        if (dark) stage.setOnTouchListener { _, _ -> stop(true, keepOn = true); true }
-        try { wm.addView(stage, lp) } catch (e: Exception) { Log.w("Iris", "overlay", e); p.stage = null; stop(false); return }
-        woke?.acquire((scene.seconds * 1000).toLong() + 3000)
-
-        if (scene.card != Card.NONE) {
-            val hide = Store.hideText && locked
-            val card = CardView(ctx, note, scene.card, dark, hide) { what -> if (now === p) act(what) }
-            val width = min(size.x - (24 * dp).toInt(), ((if (scene.card == Card.PILL) 380 else 440) * dp).toInt())
-            val cp = params(p, width, WRAP_CONTENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = statusBar(wm, dp) }
-            runCatching { wm.addView(card, cp); p.card = card; card.enter() }
-            main.postDelayed({ if (now === p) card.leave() }, (scene.seconds * 1000).toLong() - 450)
-        }
-        // if drawing never starts or never ends, take the windows down anyway
-        main.postDelayed({ if (now === p) stop(true) }, (scene.seconds * 1000).toLong() + 2500)
     }
 
-    /** What a tap or a swipe on the card does: null is a swipe. */
-    private fun act(what: PendingIntent?) {
-        val p = now ?: return; val dark = p.woke != null
-        if (what != null) app.startActivity(OpenActivity.intent(app, what))
-        stop(true, keepOn = dark && what != null)
+    private fun begin(p: Playing) {
+        p.since = SystemClock.elapsedRealtime()
+        // if drawing never starts or never ends, take the window down anyway
+        main.postDelayed({ if (now === p) stop(true) }, (p.scene.seconds * 1000).toLong() + 2500)
     }
 
-    fun stop(sleep: Boolean, keepOn: Boolean = false) {
+    /** [done] means the effect is over. If it had turned the screen on, the screen goes off again, unless someone has touched or unlocked the phone by now. */
+    fun stop(done: Boolean) {
         val p = now ?: return; now = null
-        p.card?.let { runCatching { p.wm.removeViewImmediate(it) } }
-        if (sleep && !keepOn && p.woke != null) access?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
-        p.stage?.let { s -> if (p.woke != null && !keepOn && sleep) main.postDelayed({ runCatching { p.wm.removeViewImmediate(s) } }, 700) else runCatching { p.wm.removeViewImmediate(s) } }
-        p.woke?.let { if (it.isHeld) it.release() }
+        val off = done && p.woke != null && !p.touched && power.isInteractive && (!p.locked || lock.isKeyguardLocked) && access?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) == true
+        if (off) offAt = SystemClock.elapsedRealtime()
+        val away = { runCatching { p.wm.removeViewImmediate(p.stage) }; Unit }
+        if (off && Store.black) main.postDelayed(away, 700) else away()
+        if (p.woke?.isHeld == true) p.woke.release()
     }
 
-    /** The screen turned: fit the windows to it. */
+    /** The screen went off, by the button or by itself. */
+    fun screenOff() { if (now?.lit == true && !power.isInteractive) stop(false) }
+
+    /** The screen turned: fit the window to it. */
     fun turned() {
-        val p = now ?: return; val s = p.stage ?: return; val size = size(p.wm); val scale = min(1f, 1080f / min(size.x, size.y))
-        val lp = s.layoutParams as WindowManager.LayoutParams; if (lp.width == size.x && lp.height == size.y) return
-        lp.width = size.x; lp.height = size.y; (s as SurfaceView).let { if (scale < 1f) it.holder.setFixedSize((size.x * scale).toInt(), (size.y * scale).toInt()) }
-        runCatching { p.wm.updateViewLayout(s, lp) }
+        val p = now ?: return; val size = size(p.wm); val lp = p.stage.layoutParams as WindowManager.LayoutParams; if (lp.width == size.x && lp.height == size.y) return
+        lp.width = size.x; lp.height = size.y; fit(p.stage, size, scale(size)); runCatching { p.wm.updateViewLayout(p.stage, lp) }
     }
 
-    private fun params(p: Playing, w: Int, h: Int) = WindowManager.LayoutParams(w, h, p.type, FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_IN_SCREEN or FLAG_LAYOUT_NO_LIMITS or FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT).apply {
-        title = "Iris"; layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS else LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    private fun scale(size: Point) = min(1f, 1080f / min(size.x, size.y))
+    private fun fit(stage: SurfaceView, size: Point, scale: Float) { if (scale < 1f) stage.holder.setFixedSize((size.x * scale).toInt(), (size.y * scale).toInt()) }
+
+    @Suppress("DEPRECATION")
+    private fun params(type: Int, size: Point, dark: Boolean, through: Boolean, trusted: Boolean) = WindowManager.LayoutParams(size.x, size.y, type, FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_IN_SCREEN or FLAG_LAYOUT_NO_LIMITS or FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT).apply {
+        title = "Iris"; gravity = Gravity.TOP or Gravity.START
+        layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS else LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
+        if (dark) flags = flags or FLAG_TURN_SCREEN_ON
+        if (through) flags = flags or FLAG_NOT_TOUCHABLE or FLAG_WATCH_OUTSIDE_TOUCH
+        // since Android 12, touches only pass through a normal overlay that is a little see-through
+        if (!trusted && Build.VERSION.SDK_INT >= 31) alpha = app.getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch
     }
 
     @Suppress("DEPRECATION") private fun size(wm: WindowManager) = if (Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.let { Point(it.width(), it.height()) } else Point().also { wm.defaultDisplay.getRealSize(it) }
@@ -127,9 +154,6 @@ object Player {
         if (Build.VERSION.SDK_INT >= 31) runCatching { wm.maximumWindowMetrics.windowInsets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.let { return it.radius.toFloat() } }
         return 28 * dp
     }
-    private fun statusBar(wm: WindowManager, dp: Float): Int {
-        val bar = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.statusBars()).top
-        else app.resources.getIdentifier("status_bar_height", "dimen", "android").let { if (it > 0) app.resources.getDimensionPixelSize(it) else 0 }
-        return maxOf(bar, (24 * dp).toInt()) + (8 * dp).toInt()
-    }
+
+    private const val LIGHT_MS = 3000L
 }

@@ -49,6 +49,7 @@ jobs:
         include:
           - { name: phone-android-9, api: 28, width: 1080, height: 2340, density: 420 }
           - { name: phone-android-11, api: 30, width: 1080, height: 2340, density: 420 }
+          - { name: phone-android-14, api: 34, width: 1080, height: 2340, density: 420 }
           - { name: tablet-android-15, api: 35, width: 1920, height: 1200, density: 240 }
     steps:
       - uses: actions/checkout@v7

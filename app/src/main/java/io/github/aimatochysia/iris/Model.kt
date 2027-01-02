@@ -20,7 +20,6 @@ enum class Motion(val label: String) {
 }
 
 enum class Area(val label: String) { ALL("Everywhere"), EDGES("Keep the middle clear"), TOP("Top only"), BOTTOM("Bottom only") }
-enum class Card(val label: String) { PILL("Small pill"), CARD("Card with buttons"), NONE("Effect only") }
 
 /** Stands for the icon of the app that sent the notification. */
 const val APP_ICON = "App icon"
@@ -66,12 +65,12 @@ data class Layer(
 
 inline fun <reified T : Enum<T>> pick(name: String, or: T): T = enumValues<T>().find { it.name.equals(name, true) } ?: or
 
-data class Scene(var name: String, var length: Float = 6f, var card: Card = Card.PILL, val layers: MutableList<Layer> = mutableListOf(Layer()), val id: String = UUID.randomUUID().toString(),
+data class Scene(var name: String, var length: Float = 6f, val layers: MutableList<Layer> = mutableListOf(Layer()), val id: String = UUID.randomUUID().toString(),
     /** For all layers together: how fast time runs, how visible they are, and how far from the edges pictures may start and end. */
     var pace: Float = 1f, var alpha: Float = 1f, var uneven: Float = 0f) {
     /** How long it really takes. [length] is how long it takes at normal speed. */
     val seconds get() = length / pace
-    fun json(): JSONObject = JSONObject().put("iris", 1).put("id", id).put("name", name).put("dur", length.toDouble()).put("pace", num(pace)).put("alpha", num(alpha)).put("uneven", num(uneven)).put("card", card.name.lowercase()).put("layers", JSONArray(layers.map { it.json() }))
+    fun json(): JSONObject = JSONObject().put("iris", 1).put("id", id).put("name", name).put("dur", length.toDouble()).put("pace", num(pace)).put("alpha", num(alpha)).put("uneven", num(uneven)).put("layers", JSONArray(layers.map { it.json() }))
     fun copy(): Scene = of(json(), newId = true)
 
     companion object {
@@ -80,7 +79,7 @@ data class Scene(var name: String, var length: Float = 6f, var card: Card = Card
             val layers = (0 until minOf(ls.length(), 12)).mapNotNull { ls.optJSONObject(it) }.map(Layer::of).toMutableList()
             require(layers.isNotEmpty()) { "no layers" }
             fun f(k: String, d: Double, lo: Float, hi: Float) = o.optDouble(k, d).let { if (it.isFinite()) it else d }.toFloat().coerceIn(lo, hi)
-            return Scene(o.optString("name", "Scene").take(60).ifBlank { "Scene" }, f("dur", 6.0, 1f, 30f), pick(o.optString("card"), Card.PILL), layers,
+            return Scene(o.optString("name", "Scene").take(60).ifBlank { "Scene" }, f("dur", 6.0, 1f, 30f), layers,
                 o.optString("id").takeIf { it.isNotBlank() && !newId } ?: UUID.randomUUID().toString(), f("pace", 1.0, .25f, 4f), f("alpha", 1.0, .05f, 1f), f("uneven", 0.0, 0f, 1f))
         }
     }
@@ -97,12 +96,13 @@ const val NONE = "none"
 
 data class Pick(val to: String, val why: String)
 
-fun choose(rules: List<Rule>, bands: List<Band>, pkg: String, title: String, text: String, minute: Int): Pick {
+/** [from] is who wrote the message, which in a group chat is not the title. */
+fun choose(rules: List<Rule>, bands: List<Band>, pkg: String, title: String, text: String, minute: Int, from: String = ""): Pick {
     for (r in rules) {
         val v = r.value.trim(); if (v.isEmpty()) continue
         val hit = when (r.test) {
             Test.WORD -> text.contains(v, true) || title.contains(v, true)
-            Test.PERSON -> title.trim().equals(v, true)
+            Test.PERSON -> title.trim().equals(v, true) || from.trim().equals(v, true)
             Test.APP -> pkg == v
         }
         if (hit) return Pick(r.to, "${r.test.label} $v")
@@ -122,6 +122,17 @@ fun timesOf(id: String, rules: List<Rule>, bands: List<Band>): String {
         bands.isEmpty() || bands.any { it.to == ANY } -> "Plays when it is picked at random"
         else -> "Not used yet"
     }
+}
+
+/** What is read aloud, if anything. */
+enum class Aloud(val label: String) { CHATS("Messages from any app"), ALL("Everything that plays an effect"), CHOSEN("Only apps I choose") }
+
+/** Who it is from, the group it is in and what it says, as one line to read aloud. */
+fun aloud(app: String, title: String, from: String, text: String, whole: Boolean): String {
+    fun clean(s: String) = s.replace(Regex("(https?://|www\\.)\\S+"), "link").replace(Regex("\\s+"), " ").trim()
+    val who = listOf(clean(from), clean(title)).filter { it.isNotEmpty() }.distinct().joinToString(", ").ifEmpty { app }; val said = clean(text)
+    if (!whole || said.isEmpty()) return who.take(100)
+    return who.take(100) + ": " + if (said.length <= 300) said else said.take(300).substringBeforeLast(' ') + "…"
 }
 
 /** "v1.10.0" is newer than "1.9.3". Anything that isn't three numbers is never newer. */

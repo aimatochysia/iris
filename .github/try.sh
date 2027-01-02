@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # try.sh APK OUT_DIR API WIDTH HEIGHT DENSITY
 # Starts an emulator, installs the app and uses it the way a person would: opens every page, gets real notifications with the
-# screen on, locked and off, turns the device, and keeps screenshots. Fails if the app crashes or an effect doesn't show or doesn't end.
+# screen on, locked and off, turns the device, restarts it, ends the app in several ways, and keeps screenshots.
+# Fails if the app crashes or an effect doesn't show or doesn't end.
 set -euo pipefail
 apk=$1 out=$2 api=$3 w=$4 h=$5 dpi=$6
 id=io.github.aimatochysia.iris bad=0 button=
@@ -18,18 +19,29 @@ echo no | avdmanager create avd -n try -k "$image" --force > /dev/null
 printf 'hw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=%s\nhw.ramSize=3072\nhw.keyboard=yes\ndisk.dataPartition.size=4G\n' "$w" "$h" "$dpi" >> "$ANDROID_AVD_HOME/try.avd/config.ini"
 emulator -avd try -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$out/emulator.txt" 2>&1 &
 emulator=$!
-for i in $(seq 100); do
-  [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" != 1 ] || break
-  kill -0 $emulator 2> /dev/null && [ "$i" != 100 ] || { echo "::error::The emulator did not start"; tail -n 30 "$out/emulator.txt"; exit 1; }
-  sleep 3
-done
-sleep 10
+started() {
+  local i; for i in $(seq 100); do
+    [ "$(adb shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" != 1 ] || { sleep 10; return; }
+    kill -0 $emulator 2> /dev/null || break; sleep 3
+  done
+  echo "::error::The emulator did not start"; tail -n 30 "$out/emulator.txt"; exit 1
+}
+started
 
 sh() { adb shell "$@" < /dev/null; }
 shot() { adb exec-out screencap -p > "$out/$1.png"; }
 ok() { echo "ok    $1"; }
 no() { echo "::error::$1"; bad=1; }
 drawing() { sh dumpsys window windows | grep -cE 'Window #[0-9]+ Window\{[0-9a-f]+ u0 Iris\}' || true; }
+# keep NAME: saves the log so far, and looks for crashes in it
+keep() {
+  local f="$out/$1.txt" read=; for _ in 1 2 3; do if adb logcat -d > "$f"; then read=1; break; fi; sleep 2; done # the connection is sometimes cut halfway, and half a log could hide a crash
+  [ -n "$read" ] || no "the log could not be read: $1"
+  if grep -A 25 -E "FATAL EXCEPTION|ANR in $id" "$f" | grep -q "$id"; then grep -A 25 -E "FATAL EXCEPTION|ANR in $id" "$f" | head -60; no "the app crashed: $1"; else ok "no crash: $1"; fi
+  grep -E ' [EWI] Iris ' "$f" | cut -c1-200 | tail -n 60 || true; adb logcat -c || true
+}
+running() { sh pidof "$id" | tr -d '\r' || true; }
+guarded() { sh dumpsys activity services "$id/.Guard" | grep -q 'isForeground=true' && ok "$1: in the background" || no "$1: not running in the background"; }
 awake() { sh dumpsys power | grep -oE 'mWakefulness=[A-Za-z]+' | cut -d= -f2; }
 # send TITLE TEXT [KEY...]: a notification, after pressing these keys. Android 9 can't post one from the shell, so there the app's own test button does it
 send() {
@@ -54,7 +66,7 @@ tap() {
 }
 # reach TEXT: scrolls down until this is well on the screen
 reach() {
-  local at; for _ in 1 2 3 4 5 6; do at=$(where "$1"); [ -z "$at" ] || [ "${at#* }" -gt $((h * 3 / 4)) ] || return 0
+  local at; for _ in $(seq 12); do at=$(where "$1"); [ -z "$at" ] || [ "${at#* }" -gt $((h * 3 / 4)) ] || return 0
     sh input swipe $((w * 3 / 4)) $((h * 9 / 10)) $((w * 3 / 4)) $((h * 11 / 20)) 600; sleep 1; done
 }
 # played NAME: something is drawn soon, and is gone again a while later
@@ -72,11 +84,12 @@ sh am start -W -n "$id/$id.MainActivity" | grep -E 'TotalTime|Status'; sleep 4; 
 
 sh cmd notification allow_listener "$id/$id.Listener"
 sh settings put secure enabled_accessibility_services "$id/$id.Access"; sh settings put secure accessibility_enabled 1
-sh pm grant "$id" android.permission.WRITE_SECURE_SETTINGS
+sh appops set "$id" SYSTEM_ALERT_WINDOW allow
 [ "$api" -lt 33 ] || sh pm grant "$id" android.permission.POST_NOTIFICATIONS
 sh dumpsys deviceidle whitelist "+$id" > /dev/null
 tap Setup; shot 02-setup
-tap 'Silence them'; [ "$(sh settings get global heads_up_notifications_enabled)" = 0 ] && ok 'stock pop-ups are off' || no 'stock pop-ups stayed on'
+guarded 'after the first start'
+reach 'Read messages aloud'; tap 'Read messages aloud'; reach 'Try the voice'; tap 'Try the voice'; shot 02-voice; tap 'Read messages aloud'
 tap Scenes; sleep 3; shot 03-scenes
 tap 'Pixel clouds'; at=$(where 'Play full screen'); sleep 4; sh input tap $at; played 03-pixel-clouds; tap 'Drifting clouds' # the service needs a moment after a lookup
 if [ "$api" -ge 29 ]; then # Android 9 hides dialogs from lookups
@@ -112,25 +125,47 @@ done
 tap Rules; shot 06-rules
 sh settings put system user_rotation 1; sleep 4; shot 07-rules-turned; tap Scenes; sleep 2; shot 08-scenes-turned; sh settings put system user_rotation 0; sleep 3
 
-sh input keyevent KEYCODE_HOME; sleep 4 # the accessibility service comes back after the lookups above
+tap 'Test in 5 seconds'; sh input keyevent KEYCODE_HOME; played 09-own-pop-up # this one pops up, and the effect belongs behind it
+sleep 4 # the accessibility service comes back after the lookups above
 send Maya 'Are you close? We got the table by the window.' KEYCODE_HOME; played 10-home
 if [ "$api" -ge 29 ]; then
   send Office 'This is urgent, please call'; played 11-urgent
   sh settings put system user_rotation 1; sleep 3; send Leo 'See you at eight'; played 12-turned; sh settings put system user_rotation 0; sleep 2
   send Ana 'Turning while it plays'; sleep 2; sh settings put system user_rotation 1; played 13-turned-while-playing; sh settings put system user_rotation 0; sleep 2
 fi
-if [ "$w" -lt "$h" ]; then # off by default on tablets
-  send Maya 'With the screen off' KEYCODE_SLEEP; played 14-screen-off
-  sleep 2; now=$(awake); [ "$now" = Awake ] && no 'the screen stayed on after a screen-off effect' || ok "screen off again: $now"
-  sh input keyevent KEYCODE_WAKEUP; sleep 1; sh wm dismiss-keyguard; sleep 2
+if [ "$api" -ge 29 ]; then
+  # the same notification again, the way chat apps add a message
+  for n in One Two; do sh "cmd notification post -S messaging --conversation Family --message 'Maya:$n' chat '$n'" > /dev/null; played "13-chat-$n"; done
+  sh cmd battery unplug; sh settings put global low_power 1; sleep 2; send Ana 'With battery saver on'; played 13-battery-saver; sh settings put global low_power 0; sh cmd battery reset
 fi
-sh locksettings set-pin 1234 > /dev/null
-send Maya 'A secret on the lock screen' KEYCODE_SLEEP KEYCODE_WAKEUP; played 15-locked
+dark() { # dark NAME: an effect with the screen off, after which it goes off again
+  send Maya 'With the screen off' KEYCODE_SLEEP; played "$1"
+  sleep 2; now=$(awake); [ "$now" = Awake ] && no "$1: the screen stayed on afterwards" || ok "$1: screen off again, $now"
+  sh input keyevent KEYCODE_WAKEUP; sleep 1; sh wm dismiss-keyguard; sleep 2
+}
+dark 14-screen-off
+send Maya 'Touched while it plays' KEYCODE_SLEEP; for i in $(seq 30); do [ "$(drawing)" = 0 ] || [ "$(awake)" != Awake ] || break; sleep .3; done; sleep 1; sh input tap $((w / 2)) $((h / 2)); played 14-touched
+now=$(awake); [ "$now" = Awake ] && ok 'the screen stays on after a touch' || no "the screen went off although it was touched: $now"; sh wm dismiss-keyguard; sleep 2
 
-sh dumpsys meminfo "$id" > "$out/memory.txt" || true; grep -m1 -E 'TOTAL( PSS)?:? ' "$out/memory.txt" || true
-# the connection for the log is sometimes cut halfway, and half a log could hide a crash
-read=; for _ in 1 2 3; do if adb logcat -d > "$out/logcat.txt"; then read=1; break; fi; sleep 2; done; [ -n "$read" ] || no 'the log could not be read'
-if grep -A 25 -E "FATAL EXCEPTION|ANR in $id" "$out/logcat.txt" | grep -q "$id"; then grep -A 25 -E "FATAL EXCEPTION|ANR in $id" "$out/logcat.txt" | head -60; no 'the app crashed'; else ok 'no crash'; fi
-grep -E ' [EWI] Iris ' "$out/logcat.txt" | sort | uniq -c | head -30 || true
+keep log-1; sh dumpsys meminfo "$id" > "$out/memory.txt" || true; grep -m1 -E 'TOTAL( PSS)?:? ' "$out/memory.txt" || true
+# nobody opens the app from here on
+sh input keyevent KEYCODE_HOME; adb reboot; sleep 20; adb wait-for-device; started; sleep 15; sh wm dismiss-keyguard; sh input keyevent KEYCODE_HOME
+[ -n "$(running)" ] && ok 'started with the phone' || no 'did not start with the phone'; guarded 'after a restart'
+if [ "$api" -ge 29 ]; then send Maya 'After a restart'; played 20-restarted; fi; dark 20-restarted-screen-off
+was=$(running); sh su 0 kill -9 "$was" || true; sleep 12; [ -n "$(running)" ] && [ "$(running)" != "$was" ] && ok 'came back after it was stopped' || no 'did not come back after it was stopped'
+guarded 'after it was stopped'; dark 21-stopped
+keep log-2
+was=$(running); sh am crash "$id"; sleep 12; [ -n "$(running)" ] && [ "$(running)" != "$was" ] && ok 'came back after a crash' || no 'did not come back after a crash'
+guarded 'after a crash'; dark 22-crashed; adb logcat -d | grep -E ' [EWI] Iris ' | cut -c1-200 | tail -n 20 || true; adb logcat -c || true
+sh am start -n "$id/$id.MainActivity" > /dev/null; sleep 3; tap Setup; reach 'Show it'; shot 23-crash-report; tap 'Show it'; sleep 1; shot 23-crash-report-open; sh input keyevent KEYCODE_BACK
+[ -n "$(where 'Open a GitHub issue')" ] && ok 'the crash report is there' || no 'there is no crash report'
+# a battery saver that force-stops the app also switches its accessibility service off
+sh pm grant "$id" android.permission.WRITE_SECURE_SETTINGS; sh am force-stop "$id"; sleep 2; echo "after a force stop: $(sh settings get secure enabled_accessibility_services)"
+sh am start -n "$id/$id.MainActivity" > /dev/null; sleep 20; sh settings get secure enabled_accessibility_services | grep -q "$id" && ok 'switched accessibility on again' || no 'left accessibility switched off'
+reach 'Show all'; shot 24-lately; sh input keyevent KEYCODE_HOME; sleep 2
+
+sh locksettings set-pin 1234 > /dev/null
+send Maya 'A secret on the lock screen' KEYCODE_SLEEP KEYCODE_WAKEUP; played 30-locked; [ "$api" -lt 29 ] || dark 30-locked-screen-off
+keep log-3
 adb emu kill > /dev/null 2>&1 || true
 exit $bad
