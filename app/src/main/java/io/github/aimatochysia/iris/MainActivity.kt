@@ -71,16 +71,19 @@ class MainActivity : Activity() {
         if (b == null && (!Allowed.listening(this) || intent.getBooleanExtra("setup", false))) tab = Tab.SETUP
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(Listener.TEST_CHANNEL, "Test notifications", NotificationManager.IMPORTANCE_HIGH))
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false) else @Suppress("DEPRECATION") { window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION }
-        last = snapshot(); build()
+        last = snapshot(); build(); window.decorView.viewTreeObserver.addOnDrawListener { drawn = true }
     }
     override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putInt("tab", tab.ordinal); o.putString("scene", scene.id) }
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); build() }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (i.getBooleanExtra("setup", false)) { tab = Tab.SETUP; page(true) } }
     override fun onResume() {
-        super.onResume(); if (tab == Tab.SETUP) page(); Guard.sync(this)
+        super.onResume(); if (tab == Tab.SETUP) page(); Guard.sync(this); if (Build.VERSION.SDK_INT < 29) main.postDelayed(thaw, 1000)
         Updates.check(false) { r, _ -> if (r != null && !isDestroyed) offer(r) }
     }
-    override fun onPause() { super.onPause(); mark() }
+    override fun onPause() { super.onPause(); mark(); main.removeCallbacks(thaw) }
+    private var drawn = false
+    /** After the screen was off, Android 9 sometimes doesn't give a window its surface back, and then the page seems frozen. The preview always moves, so that shows here. Any change to the window makes it ask again. */
+    private val thaw: Runnable = object : Runnable { override fun run() { if (!drawn) window.attributes = window.attributes; drawn = false; main.postDelayed(this, 1000) } }
     // the small copy of the screen would go on drawing behind other apps, and with the screen off
     override fun onStop() { show?.let(Gl::detach); super.onStop() }
     override fun onStart() { super.onStart(); val s = show; val c = canvas; if (s != null && c != null) Gl.attach(s, c, preview.width, preview.height) }

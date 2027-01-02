@@ -7,7 +7,7 @@ set -euo pipefail
 apk=$1 out=$2 api=$3 w=$4 h=$5 dpi=$6
 id=io.github.aimatochysia.iris bad=0 button=
 mkdir -p "$out"
-trap 'rm -f "$out/ui.xml"' EXIT
+trap 'rm -f "$out"/ui.*' EXIT
 sdk=$ANDROID_HOME; export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
 export ANDROID_AVD_HOME=$(mktemp -d) # avdmanager and the emulator look in different places by default
 
@@ -63,7 +63,7 @@ send() {
 # where TEXT: the middle of the thing with this text. Looking pauses accessibility services for a moment, so it is only used inside the app
 where() {
   # it gives up when the screen never holds still, which is not the same as the text not being there
-  sh 'for i in 1 2 3 4 5; do rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml; [ ! -s /sdcard/ui.xml ] || break; sleep 1; done' > /dev/null 2>&1 || true
+  sh 'for i in 1 2 3 4 5; do rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml; [ ! -s /sdcard/ui.xml ] || break; sleep 1; done' > "$out/ui.txt" 2>&1 || true
   adb exec-out cat /sdcard/ui.xml 2> /dev/null > "$out/ui.xml" || true; python3 -c '
 import re, sys
 for n in re.findall(r"<node [^>]*>", open(sys.argv[2], errors="ignore").read()):
@@ -72,7 +72,7 @@ for n in re.findall(r"<node [^>]*>", open(sys.argv[2], errors="ignore").read()):
 }
 tap() {
   local at; for _ in 1 2 3 4; do at=$(where "$1"); [ -z "$at" ] || { sh input tap $at; sleep 1.5; return; }; sleep 1; done
-  no "could not find \"$1\" on the screen, only: $(grep -oE '(text|content-desc)="[^"]+"' "$out/ui.xml" | cut -d'"' -f2 | head -n 40 | paste -sd'|')"
+  no "could not find \"$1\" on the screen, only: $(grep -oE '(text|content-desc)="[^"]+"' "$out/ui.xml" | cut -d'"' -f2 | head -n 40 | paste -sd'|') $(tail -n 1 "$out/ui.txt")"
 }
 # reach TEXT [up]: scrolls down, or up, until this is well on the screen, and then the other way in case it went past it
 reach() {
