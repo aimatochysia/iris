@@ -10,7 +10,8 @@ uniform vec2 uRes, uSize, uSpeed, uAlpha;
 uniform float uT, uL, uDir, uVar, uLinger, uIn, uOut, uSway, uSpin, uRag, uStag, uRev, uFace, uCorner;
 uniform int uMotion, uN, uImgN, uArea, uSeed;
 uniform vec2 uAsp[24]; // the part of the square cell each picture fills
-out highp vec2 vUv; out float vA; flat out float vPic;
+uniform float uArt[24], uCell; // how many dots long a piece of pixel art is, and the cell it lies in
+out highp vec2 vUv; out float vA; flat out float vPic, vArt;
 const float PI = 3.14159265;
 uint pcg(uint v){ uint s = v*747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s)*277803737u; return (w >> 22u) ^ w; }
 float h(int i, int k){ return float(pcg(uint(i) + pcg(uint(k)*7919u + uint(uSeed))) >> 8u)/16777215.; }
@@ -78,13 +79,21 @@ void main(){
   if (uSpin > 0.) rot += r3*6.283*step(uFace,.5) + (r3-.5)*uSpin*t*4.;
   vec2 m = pos/uRes; float mid = 1.-smoothstep(.55,1.05, length((m-.5)*vec2(2.1,2.1)));
   if (uArea==1) al *= 1.-.9*mid; else if (uArea==2) al *= 1.-smoothstep(.4,.62,m.y); else if (uArea==3) al *= smoothstep(.38,.6,m.y);
-  int idx = int(h(pick,11)*float(uImgN)*.9999); vec2 g = (q-.5)*uAsp[idx]*sz*sc; g = mat2(cos(rot), sin(rot), -sin(rot), cos(rot))*g;
+  int idx = int(h(pick,11)*float(uImgN)*.9999); float art = uArt[idx];
+  if (art > 0.) { float k = sz/art; sz = uCell*(k < .75 ? k : max(1., floor(k+.5))); } // whole dots, unless it has to be smaller than it was drawn
+  vec2 g = (q-.5)*uAsp[idx]*sz*sc; g = mat2(cos(rot), sin(rot), -sin(rot), cos(rot))*g;
   vec2 o = (pos+g)/uRes*2.-1.; gl_Position = al < .003 ? vec4(2,2,2,1) : vec4(o.x, -o.y, 0, 1);
-  vUv = .5+(q-.5)*uAsp[idx]; vA = al*mix(uAlpha.x, uAlpha.y, h(pick,12)); vPic = float(idx);
+  vUv = .5+(q-.5)*uAsp[idx]; vA = al*mix(uAlpha.x, uAlpha.y, h(pick,12)); vPic = float(idx); vArt = art;
 }"""
 
+/** With [uHard], for scenes made of dots, every dot is either there or not, in fewer shades. Real pixel art keeps the colours it has. */
 const val FRAGMENT = """#version 300 es
 precision mediump float; precision mediump sampler2DArray;
-in highp vec2 vUv; in float vA; flat in float vPic; uniform sampler2DArray uTex; uniform vec4 uTint; uniform float uAdd; out vec4 o;
-void main(){ vec4 c = texture(uTex, vec3(vUv, vPic)); float l = c.a > 0. ? dot(c.rgb, vec3(.3,.59,.11))/c.a : 0.;
+in highp vec2 vUv; in float vA; flat in float vPic, vArt; uniform sampler2DArray uTex; uniform vec4 uTint; uniform float uAdd, uHard; uniform highp float uCell; out vec4 o;
+void main(){ vec4 c = texture(uTex, vec3(vUv, vPic)); if (vArt > 0.) c = textureLod(uTex, vec3((floor(vUv*uCell)+.5)/uCell, vPic), 0.);
+  if (uHard > 0. && vArt <= 0.) {
+    float a = vArt < 0. ? floor(c.a*3.+.4)/3. : step(.5, c.a); if (a == 0.) discard;
+    float m = max(c.r, max(c.g, c.b))/c.a; c = vec4(c.rgb/c.a*(floor(m*9.+.5)/9./max(m,.01))*a, a);
+  }
+  float l = c.a > 0. ? dot(c.rgb, vec3(.3,.59,.11))/c.a : 0.;
   c.rgb = mix(c.rgb, uTint.rgb*c.a*(.3+.8*l), uTint.a); c *= vA; o = vec4(c.rgb, c.a*(1.-uAdd)); }"""

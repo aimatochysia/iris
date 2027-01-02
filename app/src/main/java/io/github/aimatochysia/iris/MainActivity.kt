@@ -2,19 +2,19 @@ package io.github.aimatochysia.iris
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -34,7 +34,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Toast
 import org.json.JSONObject
@@ -45,7 +44,7 @@ import kotlin.math.roundToInt
 
 @SuppressLint("SetTextI18n")
 class MainActivity : Activity() {
-    private enum class Tab(val label: String) { SCENES("Scenes"), EDIT("Edit"), RULES("Rules"), SETUP("Setup") }
+    private enum class Tab(val label: String, val icon: Icon) { SCENES("Scenes", Icon.SCENES), EDIT("Edit", Icon.EDIT), RULES("Rules", Icon.RULES), SETUP("Setup", Icon.SETUP) }
 
     private lateinit var k: Kit
     private val look get() = k.look
@@ -91,9 +90,9 @@ class MainActivity : Activity() {
     // ---- frame: a small copy of this screen, and the page beside or below it
 
     private fun build() {
-        k = Kit(this, Look(this)); stills.clear()
+        k = Kit(this, Look(this)); stills.clear(); val d = look.d
         val wide = resources.configuration.run { screenWidthDp >= 700 || screenWidthDp > screenHeightDp }
-        val root = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; setBackgroundColor(look.ground) }
+        val root = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; background = Night(look.d, look.ground) }
         root.setOnApplyWindowInsetsListener { v, i ->
             if (Build.VERSION.SDK_INT >= 30) { val s = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime()); v.setPadding(s.left, s.top, s.right, s.bottom) }
             else @Suppress("DEPRECATION") v.setPadding(i.systemWindowInsetLeft, i.systemWindowInsetTop, i.systemWindowInsetRight, i.systemWindowInsetBottom)
@@ -102,10 +101,10 @@ class MainActivity : Activity() {
         val m = resources.displayMetrics.let { d -> if (Build.VERSION.SDK_INT >= 30) windowManager.maximumWindowMetrics.bounds.let { it.width() to it.height() } else d.widthPixels to d.heightPixels }
         root.addView(stage(m.first, m.second, wide), if (wide) LinearLayout.LayoutParams(0, -1, .42f) else LinearLayout.LayoutParams(-1, -2))
 
-        val panel = k.column().apply { background = GradientDrawable().apply { setColor(look.panel); val r = k.dp(28).toFloat(); cornerRadii = if (wide) floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r) else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }; clipToOutline = true }
-        tabs = k.row().apply { setPadding(k.dp(10), k.dp(10), k.dp(10), k.dp(8)) }; panel.addView(tabs)
-        pages = ScrollView(this).apply { isFillViewport = false; clipToPadding = false; setPadding(k.dp(18), k.dp(8), k.dp(18), k.dp(28)) }; panel.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
-        bar = k.row().apply { setPadding(k.dp(18), k.dp(8), k.dp(18), k.dp(10)); setBackgroundColor(look.well) }; panel.addView(bar)
+        val panel = k.column().apply { background = Box(d, look.panel, look.edge, 8, low = if (wide) 8 else 0); setPadding(d, d, d, d) }
+        tabs = k.row().apply { setPadding(4 * d, 4 * d, 4 * d, 3 * d) }; panel.addView(tabs); panel.addView(k.line())
+        pages = ScrollView(this).apply { isFillViewport = false; clipToPadding = false; scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY; setPadding(k.dp(18), k.dp(12), k.dp(18), k.dp(28)); if (Build.VERSION.SDK_INT >= 29) verticalScrollbarThumbDrawable = ColorDrawable(look.sub) }; panel.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
+        bar = k.row().apply { setPadding(k.dp(16), k.dp(8), k.dp(16), k.dp(10)); background = Box(d, look.well, look.edge, 0, if (wide) 7 else 0) }; panel.addView(bar)
         root.addView(panel, if (wide) LinearLayout.LayoutParams(0, -1, .58f) else LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root); page(true); root.requestApplyInsets()
     }
@@ -115,13 +114,13 @@ class MainActivity : Activity() {
         val holder = if (wide) k.column().apply { gravity = Gravity.CENTER_HORIZONTAL } else k.row(); box.addView(holder, LinearLayout.LayoutParams(-1, -2))
         val real = resources.displayMetrics
         var h = (if (wide) real.heightPixels * .62f else real.heightPixels * .29f); var w = h * sw / sh; val room = real.widthPixels * (if (wide) .42f else .5f) - k.dp(32); if (w > room) { w = room; h = w * sh / sw }
-        val screen = FrameLayout(this).apply { background = sky(); clipToOutline = true; outlineProvider = object : android.view.ViewOutlineProvider() { override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, k.dp(16).toFloat()) }; contentDescription = "Preview. Tap to play again."; setOnClickListener { play() } }
+        val screen = FrameLayout(this).apply { background = sky(w.roundToInt(), h.roundToInt()); foreground = Frame(look.d, look.edge, look.ground, 6, 2); contentDescription = "Preview. Tap to play again."; setOnClickListener { play() } }
         val t = TextureView(this).apply { isOpaque = false }; preview = t; screen.addView(t)
         val small = w / sw
         t.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             var surface: Surface? = null; var mine: Gl.Show? = null
             override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) {
-                val f = Surface(s); surface = f; mine = Gl.Show(scene, packageName, look.pick, real.density * small, 28 * real.density * small, loop = true); show = mine; canvas = f; Gl.attach(mine!!, f, w, h)
+                val f = Surface(s); surface = f; mine = Gl.Show(scene, packageName, look.pick, real.density * small, 28 * real.density * small, loop = true, least = (look.d + 1) / 2); show = mine; canvas = f; Gl.attach(mine!!, f, w, h)
             }
             override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) { mine?.let { Gl.resize(it, w, h) } }
             override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { mine?.let { Gl.detach(it); if (show === it) { show = null; canvas = null } }; surface?.release(); return true }
@@ -129,18 +128,15 @@ class MainActivity : Activity() {
         }
         holder.addView(screen, LinearLayout.LayoutParams(w.roundToInt(), h.roundToInt()))
         val side = k.column(); holder.addView(side, if (wide) LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(12) } else LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = k.dp(14) })
-        sceneName = k.text(scene.name, 20f, 0xFFFFFFFF.toInt(), true); side.addView(sceneName)
+        sceneName = k.text(scene.name, 24f, -1); side.addView(sceneName)
         val go = if (wide) k.row() else k.column(); side.add(go, top = 10)
-        fun b(s: String, f: () -> Unit) = k.text(s, 15f, look.onSun, true).apply { gravity = Gravity.CENTER; minHeight = k.dp(48); setPadding(k.dp(12), k.dp(6), k.dp(12), k.dp(6)); background = k.touch(round(look.sun, 14f), 14f); setOnClickListener { f() } }
-        go.addView(b("Play full screen") { full() }, if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
-        go.addView(b("Test in 5 seconds") { test() }, if (wide) LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = k.dp(8) } else LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) })
+        go.addView(k.bright("Play full screen", Icon.PLAY) { full() }, if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-1, -2))
+        go.addView(k.bright("Test in 5 seconds", Icon.BELL) { test() }, if (wide) LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = k.dp(8) } else LinearLayout.LayoutParams(-1, -2).apply { topMargin = k.dp(8) })
         return box
     }
 
-    private fun sky(): GradientDrawable {
-        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, when (h) { in 7..16 -> intArrayOf(0xFF4A94E4.toInt(), 0xFFC3E2FA.toInt()); in 17..19, in 5..6 -> intArrayOf(0xFF6B78C9.toInt(), 0xFFFFB37E.toInt()); else -> intArrayOf(0xFF0F1539.toInt(), 0xFF4B3F86.toInt()) })
-    }
+    private fun sky(w: Int, h: Int) = Calendar.getInstance().get(Calendar.HOUR_OF_DAY).let { now -> when (now) {
+        in 7..16 -> sky(this, 0xFF4A94E4.toInt(), 0xFFC3E2FA.toInt(), w, h); in 17..19, in 5..6 -> sky(this, 0xFF6B78C9.toInt(), 0xFFFFB37E.toInt(), w, h); else -> sky(this, 0xFF0F1539.toInt(), 0xFF4B3F86.toInt(), w, h) } }
 
     private fun play() { show?.let { Gl.replay(it, scene) }; sceneName.text = scene.name }
     private fun full() {
@@ -165,17 +161,24 @@ class MainActivity : Activity() {
         // after two refusals Android no longer asks, and only its settings can change it
         if (code == 2 && Allowed.notify(this)) test() else if (code == 3) if (Allowed.notify(this)) page() else if (!shouldShowRequestPermissionRationale("android.permission.POST_NOTIFICATIONS")) open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
     }
-    private fun say(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+    /** A short message at the bottom of the app. With [leaving] it is Android's own, which stays in sight when another app opens. */
+    private fun say(s: String, leaving: Boolean = false) {
+        if (leaving) return Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+        val all = findViewById<FrameLayout>(android.R.id.content); all.findViewWithTag<View>("said")?.let(all::removeView); val d = look.d
+        val t = k.text("", 15f, look.panel).apply { tag = "said"; background = Box(d, look.ink, look.edge, 4); setPadding(8 * d, 5 * d, 8 * d, 5 * d); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        all.addView(t, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { setMargins(8 * d, 0, 8 * d, all.getChildAt(0).paddingBottom + 40 * d) })
+        t.text = s; main.postDelayed({ all.removeView(t) }, 2000L + 50 * s.length)
+    }
 
     // ---- pages
 
     private fun page(top: Boolean = false) {
         // a tap would get lost on a tab that is just being replaced
-        if (tabs.tag != tab) { tabs.tag = tab; tabs.removeAllViews(); Tab.entries.forEach { t -> tabs.addView(k.text(t.label, 15f, if (t == tab) look.on else look.sub, true).apply { gravity = Gravity.CENTER; minHeight = k.dp(48); isSelected = t == tab; background = k.touch(round(if (t == tab) look.pick else 0, 18f), 18f); setOnClickListener { tab = t; page(true) } }, LinearLayout.LayoutParams(0, -2, 1f)) } }
+        if (tabs.tag != tab) { tabs.tag = tab; tabs.removeAllViews(); Tab.entries.forEach { t -> tabs.addView(k.tab(t.label, t.icon, t == tab) { tab = t; page(true) }, LinearLayout.LayoutParams(0, -2, 1f)) } }
         // stays in sight below the scenes, however far down the chosen one is
         bar.removeAllViews(); bar.visibility = if (tab == Tab.SCENES) View.VISIBLE else View.GONE
         if (tab == Tab.SCENES) {
-            bar.addView(k.column().apply { addView(k.text(scene.name, 15f, bold = true)); addView(k.text(timesOf(scene.id, Store.rules, Store.bands), 14f, look.sub)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = k.dp(10) })
+            bar.addView(k.column().apply { addView(k.text(scene.name, 15f)); addView(k.text(timesOf(scene.id, Store.rules, Store.bands), 14f, look.sub)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = k.dp(10) })
             if (Store.bands.any { it.to != scene.id }) bar.addView(k.button("Use for all", true) { useForAll(scene) })
         }
         val y = pages.scrollY; pages.removeAllViews()
@@ -192,11 +195,12 @@ class MainActivity : Activity() {
         val grid = Flow(context, k.dp(12), k.dp(104))
         Store.scenes.forEach { s ->
             grid.addView(k.column().apply {
-                val im = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; background = still(s); outlineProvider = android.view.ViewOutlineProvider.BACKGROUND; if (s === scene) foreground = round(0, 16f).apply { setStroke(k.dp(4), look.pick) } }
-                addView(im, LinearLayout.LayoutParams(-1, k.dp(136))); add(k.text(s.name, 15f, bold = true), top = 6)
+                val im = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_XY; background = still(s); foreground = if (s === scene) Frame(look.d, look.pick, look.panel, 5, 3) else Frame(look.d, look.edge, look.panel, 5) }
+                addView(im, LinearLayout.LayoutParams(-1, k.dp(136))); add(k.text(s.name, 15f), top = 6)
                 add(k.text(if (s.layers.size == 1) "1 layer" else "${s.layers.size} layers", 14f, look.sub)); contentDescription = s.name; isSelected = s === scene
                 setOnClickListener { select(s); page() }; setOnLongClickListener { menu(s); true }
-                val key = s.json().toString(); stills[key]?.let(im::setImageBitmap) ?: Gl.still(s, k.dp(104), k.dp(136), resources.displayMetrics.density * .3f) { b -> main.post { if (b != null) { stills[key] = b; im.setImageBitmap(b) } } }
+                // at its exact size, which is known once it is laid out, so that every dot is as large as the next
+                im.addOnLayoutChangeListener { _, l, t, e, b, _, _, _, _ -> if (e > l && im.drawable == null) { val key = "${e - l} ${s.json()}"; stills[key]?.let { im.post { im.setImageBitmap(it) } } ?: Gl.still(s, e - l, b - t, resources.displayMetrics.density * .3f, (look.d + 1) / 2) { m -> main.post { if (m != null) { stills[key] = m; im.setImageBitmap(m) } } } } }
             })
         }
         add(grid, top = 14)
@@ -205,7 +209,7 @@ class MainActivity : Activity() {
         more.addView(k.button("Paste a scene") { paste() })
         val gone = presets().filter { p -> Store.scenes.none { it.id == p.id } }; if (gone.isNotEmpty()) more.addView(k.button("Bring back ${gone.size} removed") { Store.scenes += gone; Store.save(); page() })
     }
-    private fun still(s: Scene) = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, if (Regex("night|star|firework|comet|lantern|zoom|storm", RegexOption.IGNORE_CASE).containsMatchIn(s.name)) intArrayOf(0xFF141A44.toInt(), 0xFF4B3F86.toInt()) else intArrayOf(0xFF5B9FE6.toInt(), 0xFFCFE8FB.toInt())).apply { cornerRadius = k.dp(16).toFloat() }
+    private fun still(s: Scene) = if (Regex("night|star|firework|comet|lantern|zoom|storm", RegexOption.IGNORE_CASE).containsMatchIn(s.name)) sky(this, 0xFF141A44.toInt(), 0xFF4B3F86.toInt(), k.dp(110), k.dp(136)) else sky(this, 0xFF5B9FE6.toInt(), 0xFFCFE8FB.toInt(), k.dp(110), k.dp(136))
     private fun select(s: Scene) { mark(); scene = s; layerAt = 0; undo.clear(); last = snapshot(); play() }
     private fun menu(s: Scene) = pickOne(s.name, listOf("Duplicate", "Copy settings", "Delete")) { i ->
         when (i) { 0 -> { val c = s.copy().also { it.name = s.name + " copy" }; Store.scenes.add(Store.scenes.indexOf(s) + 1, c); select(c) }; 1 -> copy(s); 2 -> delete(s) }; Store.save(); page()
@@ -236,17 +240,18 @@ class MainActivity : Activity() {
         all.addView(slide("Length at normal speed", 2f, 15f, .5f, floatArrayOf(s.length), { sec(it[0]) }) { s.length = it[0] })
         all.addView(slide("Speed", .3f, 3f, .1f, floatArrayOf(s.pace), { String.format(Locale.US, "%.1f×", it[0]) }) { s.pace = it[0] })
         all.addView(slide("Opacity", .1f, 1f, .05f, floatArrayOf(s.alpha), { pc(it[0]) }) { s.alpha = it[0] })
+        all.addView(slide("Pixel size", 0f, 6f, .5f, floatArrayOf(s.dots), { if (it[0] == 0f) "smooth" else String.format(Locale.US, "%.1f", it[0]) }) { s.dots = it[0] })
         if (s.layers.any { it.motion.travels }) all.addView(slide("Uneven start and end", 0f, 1f, .05f, floatArrayOf(s.uneven), { pc(it[0]) }) { s.uneven = it[0] })
 
         add(k.head("Layers, all playing together"))
         s.layers.forEachIndexed { i, x ->
             val sel = i == layerAt; val c = if (sel) look.on else look.ink
-            val r = k.row().apply { background = round(if (sel) look.pick else look.well, 16f); setPadding(k.dp(4), 0, k.dp(4), 0) }; add(r, top = 6)
-            r.addView(k.text("${x.name}  ·  ${x.motion.label}", 16f, c, true).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = k.dp(50); setPadding(k.dp(12), 0, 0, 0); alpha = if (x.off) .5f else 1f; setOnClickListener { layerAt = i; page() } }, LinearLayout.LayoutParams(0, -2, 1f))
-            fun act(t: String, d: String, f: () -> Unit) = r.addView(k.text(t, 19f, c).apply { gravity = Gravity.CENTER; contentDescription = d; setOnClickListener { f() } }, LinearLayout.LayoutParams(k.dp(44), k.dp(48)))
-            act(if (x.off) "○" else "●", if (x.off) "Show ${x.name}" else "Hide ${x.name}") { x.off = !x.off; changed() }
-            if (i > 0) act("↑", "Move ${x.name} to the back") { s.layers.add(i - 1, s.layers.removeAt(i)); layerAt = i - 1; changed() }
-            if (s.layers.size > 1) act("✕", "Remove ${x.name}") { s.layers.removeAt(i); layerAt = 0; changed() }
+            val r = k.row().apply { background = k.sheet(if (sel) look.pick else look.well, 4); setPadding(k.dp(4), 0, k.dp(4), 0) }; add(r, top = 6)
+            r.addView(k.text("${x.name}  ·  ${x.motion.label}", 15f, c).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = k.dp(50); setPadding(k.dp(12), 0, 0, 0); alpha = if (x.off) .5f else 1f; setOnClickListener { layerAt = i; page() } }, LinearLayout.LayoutParams(0, -2, 1f))
+            fun act(t: Icon, d: String, f: () -> Unit) = r.addView(k.icon(t, d, c, f), LinearLayout.LayoutParams(k.dp(44), k.dp(48)))
+            act(if (x.off) Icon.SHUT else Icon.EYE, if (x.off) "Show ${x.name}" else "Hide ${x.name}") { x.off = !x.off; changed() }
+            if (i > 0) act(Icon.UP, "Move ${x.name} to the back") { s.layers.add(i - 1, s.layers.removeAt(i)); layerAt = i - 1; changed() }
+            if (s.layers.size > 1) act(Icon.CROSS, "Remove ${x.name}") { s.layers.removeAt(i); layerAt = 0; changed() }
         }
         val add = Flow(context, k.dp(8)); add(add, top = 10)
         add.addView(k.button("Add a layer", true) { if (s.layers.size >= 12) say("12 layers is the most") else { s.layers.add(0, Layer("Layer ${s.layers.size + 1}", Motion.FLOAT, listOf("✨"), 10, 6f, 18f, dir = 270f, sway = .6f)); layerAt = 0; changed() } })
@@ -254,16 +259,16 @@ class MainActivity : Activity() {
 
         add(k.head("Pictures in “${l.name}”")); add(k.text("Pick as many as you like. Each one that appears is chosen at random from these.", 15f, look.sub))
         val row = k.row(); add(row, top = 8)
-        row.addView(k.text("Add images", 15f, look.onSun, true).apply { gravity = Gravity.CENTER; minHeight = k.dp(50); setPadding(k.dp(18), 0, k.dp(18), 0); background = k.touch(round(look.sun, 14f), 14f); setOnClickListener { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 1) } })
+        row.addView(k.bright("Add images", Icon.PLUS) { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 1) })
         val emo = field("", "Any emoji") {}; row.addView(emo, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = k.dp(8) })
         emo.setOnEditorActionListener { v, _, _ -> val got = emojis(v.text.toString()); if (got.isNotEmpty()) { l.pics = (l.pics + got).distinct().take(MAX_PICS); changed() }; true }
-        val pics = Flow(context, k.dp(8), k.dp(58)); add(pics, top = 10); val cell = k.dp(52)
+        val pics = Flow(context, k.dp(8), k.dp(58)); add(pics, top = 10)
         (Pics.imports() + APP_ICON + (l.pics.filter { !Pics.isImage(it) && it != APP_ICON } + EMOJI.filter(Pics::has)).distinct() + ART).forEach { id ->
             val on = id in l.pics
             pics.addView(ImageView(context).apply {
-                background = round(look.tile, 14f); if (on) foreground = round(0, 14f).apply { setStroke(k.dp(3), look.pick) }; setPadding(k.dp(6), k.dp(6), k.dp(6), k.dp(6)); minimumHeight = k.dp(58); alpha = if (on) 1f else .7f
+                background = Box(look.d, look.tile, if (on) look.pick else look.edge, 4); if (on) foreground = Frame(look.d, look.pick, 0, 4, 2); setPadding(k.dp(7), k.dp(7), k.dp(7), k.dp(7)); minimumHeight = k.dp(58); alpha = if (on) 1f else .7f
                 contentDescription = when { id == APP_ICON -> "Icon of the app"; Pics.isImport(id) -> "Your picture"; Pics.isImage(id) -> id.drop(4).replace('-', ' '); else -> id }; isSelected = on
-                Pics.square(id, packageName, cell)?.let { setImageBitmap(it.first) }
+                Pics.dotted(id, packageName, 22)?.let { setImageDrawable(BitmapDrawable(resources, it).apply { isFilterBitmap = false; setAntiAlias(false) }) }; scaleType = ImageView.ScaleType.FIT_CENTER
                 setOnClickListener { if (!on && l.pics.size >= MAX_PICS) say("$MAX_PICS pictures is the most") else if (on && l.pics.size == 1) say("A layer needs at least one picture") else { l.pics = if (on) l.pics - id else l.pics + id; changed() } }
                 if (Pics.isImport(id)) setOnLongClickListener { ask("Remove this picture from Iris?", "Remove") { Store.scenes.forEach { sc -> sc.layers.forEach { x -> if (id in x.pics) x.pics = (x.pics - id).ifEmpty { listOf("☁️") } } }; Pics.remove(id); Gl.forget(); changed() }; true }
             })
@@ -310,22 +315,22 @@ class MainActivity : Activity() {
     private fun rules(): View = k.column().apply {
         addView(k.title("Rules")); addView(k.text("The first match in this list wins. If none match, the time of day decides.", 15f, look.sub)); add(k.head("Special cases"))
         Store.rules.forEachIndexed { i, r ->
-            val box = k.column().apply { background = round(look.well, 18f); setPadding(k.dp(10), k.dp(10), k.dp(10), k.dp(10)) }; add(box, top = 8)
+            val box = k.column().apply { background = k.sheet(); setPadding(k.dp(10), k.dp(10), k.dp(10), k.dp(10)) }; add(box, top = 8)
             val a = k.row(); box.addView(a)
             a.addView(k.choice("Rule", r.test.label) { pickOne("When", Test.entries.map { it.label }) { t -> if (Test.entries[t] != r.test) { r.test = Test.entries[t]; r.value = "" }; Store.save(); page() } }, LinearLayout.LayoutParams(0, -2, 1f))
             if (r.test == Test.APP) a.addView(k.choice("App", appName(r.value)) { pickApp { r.value = it; Store.save(); page() } }, LinearLayout.LayoutParams(0, -2, 1.2f).apply { marginStart = k.dp(8) })
             else a.addView(field(r.value, if (r.test == Test.WORD) "a word" else "a name") { r.value = it; Store.save() }, LinearLayout.LayoutParams(0, -2, 1.2f).apply { marginStart = k.dp(8) })
             val b = k.row(); box.add(b, top = 8); b.addView(k.choice("Plays", Store.nameOf(r.to)) { pickScene { r.to = it; Store.save(); page() } }, LinearLayout.LayoutParams(0, -2, 1f))
-            if (i > 0) b.addView(k.text("↑", 20f).apply { gravity = Gravity.CENTER; contentDescription = "Move this rule up"; setOnClickListener { Store.rules.add(i - 1, Store.rules.removeAt(i)); Store.save(); page() } }, LinearLayout.LayoutParams(k.dp(48), k.dp(48)))
-            b.addView(k.text("✕", 18f).apply { gravity = Gravity.CENTER; contentDescription = "Remove this rule"; setOnClickListener { Store.rules.removeAt(i); Store.save(); page() } }, LinearLayout.LayoutParams(k.dp(48), k.dp(48)))
+            if (i > 0) b.addView(k.icon(Icon.UP, "Move this rule up") { Store.rules.add(i - 1, Store.rules.removeAt(i)); Store.save(); page() }, LinearLayout.LayoutParams(k.dp(48), k.dp(48)))
+            b.addView(k.icon(Icon.CROSS, "Remove this rule") { Store.rules.removeAt(i); Store.save(); page() }, LinearLayout.LayoutParams(k.dp(48), k.dp(48)))
         }
         add(k.button("Add a rule", true) { Store.rules += Rule(Test.APP, "", ANY); Store.save(); page() }, w = -2, top = 10)
         add(k.head("By time of day")); Store.bands.sortBy { it.start }
         Store.bands.forEachIndexed { i, b ->
             val r = k.row(); add(r, top = 8); val t = b.clock
-            if (Store.bands.size > 1) r.addView(k.choice("From", t) { TimePickerDialog(context, { _, h, mi -> b.start = h * 60 + mi; Store.save(); page() }, b.start / 60, b.start % 60, true).show() }) else r.addView(k.text("All day", 16f))
+            if (Store.bands.size > 1) r.addView(k.choice("From", t) { pickTime(b.start) { b.start = it; Store.save(); page() } }.apply { minWidth = 42 * look.d }) else r.addView(k.text("All day", 16f))
             r.addView(k.choice("Plays", Store.nameOf(b.to)) { pickScene { b.to = it; Store.save(); page() } }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = k.dp(8) })
-            if (Store.bands.size > 1) r.addView(k.text("✕", 18f).apply { gravity = Gravity.CENTER; contentDescription = "Remove $t"; setOnClickListener { Store.bands.removeAt(i); Store.save(); page() } }, LinearLayout.LayoutParams(k.dp(48), k.dp(48)))
+            if (Store.bands.size > 1) r.addView(k.icon(Icon.CROSS, "Remove $t") { Store.bands.removeAt(i); Store.save(); page() }, LinearLayout.LayoutParams(k.dp(48), k.dp(48)))
         }
         add(k.button("Add a time") { Store.bands += Band(12 * 60, ANY); Store.save(); page() }, w = -2, top = 10)
     }
@@ -341,7 +346,7 @@ class MainActivity : Activity() {
         /** [ok] is null when Iris can't tell. */
         fun step(name: String, about: String, ok: Boolean?, label: String = "Allow", go: () -> Unit) {
             val r = k.row().apply { setPadding(0, k.dp(12), 0, k.dp(12)) }; add(r)
-            r.addView(k.column().apply { addView(k.text(if (ok == true) "✓  $name" else name, 16f, bold = true)); addView(k.text(about, 15f, look.sub)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = k.dp(12) })
+            r.addView(k.column().apply { addView(k.text(name).apply { if (ok == true) { setCompoundDrawables(Glyph(look.d, Icon.CHECK, look.good), null, null, null); compoundDrawablePadding = k.dp(8) } }); addView(k.text(about, 15f, look.sub)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = k.dp(12) })
             if (ok != true) r.addView(k.button(label, ok == false) { go() }); addView(k.line())
         }
         fun state(): List<Boolean> { val heard = Allowed.listening(c); val draws = Allowed.access(c); return listOf(heard, Health.stuck(Listener.connected, heard), draws, Health.stuck(Player.access, draws)) }
@@ -364,8 +369,8 @@ class MainActivity : Activity() {
         add(k.head("Lately"))
         fun line(l: Diary.Line) = (if (l.app.isEmpty()) "Iris" else appName(l.app)) to Diary.time(l.at) + ", " + l.what + if (l.times > 1) " (${l.times} times)" else ""
         val lately = Diary.recent(); if (lately.isEmpty()) add(k.text("Every notification shows up here, with the reason when nothing played. What it says is not kept.", 15f, look.sub))
-        lately.take(6).forEach { l -> val (who, what) = line(l); add(k.text(who, 15f, bold = true), top = 6); add(k.text(what, 15f, look.sub)) }
-        if (lately.isNotEmpty()) { val r = Flow(c, k.dp(8)); add(r, top = 10); r.addView(k.button("Show all") { AlertDialog.Builder(c).setTitle("Lately").setMessage(lately.joinToString("\n\n") { line(it).run { "$first\n$second" } }).setPositiveButton("OK", null).show() }); r.addView(k.button("Copy") { clip("Iris", Diary.text(name = ::appName)) }) }
+        lately.take(6).forEach { l -> val (who, what) = line(l); add(k.text(who, 15f), top = 6); add(k.text(what, 15f, look.sub)) }
+        if (lately.isNotEmpty()) { val r = Flow(c, k.dp(8)); add(r, top = 10); r.addView(k.button("Show all") { show("Lately", lately.joinToString("\n\n") { line(it).run { "$first\n$second" } }) }); r.addView(k.button("Copy") { clip("Iris", Diary.text(name = ::appName)) }) }
 
         add(k.head("When to play"))
         fun sw(n: String, a: String?, v: Boolean, f: (Boolean) -> Unit) = add(k.switch(n, a, v) { f(it); Store.save() })
@@ -382,17 +387,17 @@ class MainActivity : Activity() {
             add(k.choice("Read aloud", Store.voiceFor.label) { pickOne("Read aloud", Aloud.entries.map { it.label }) { Store.voiceFor = Aloud.entries[it]; Store.save(); page() } }, top = 4)
             if (Store.voiceFor == Aloud.CHOSEN) { val r = Flow(c, k.dp(8)); add(r, top = 8)
                 fun set(l: List<String>) { Store.voiceApps = l; Store.save(); page() }
-                Store.voiceApps.forEach { a -> r.addView(k.button(appName(a) + "  ✕") { set(Store.voiceApps - a) }.apply { contentDescription = "Remove ${appName(a)}" }) }
+                Store.voiceApps.forEach { a -> r.addView(k.button(appName(a)) { set(Store.voiceApps - a) }.apply { setCompoundDrawables(null, null, Glyph(look.d, Icon.CROSS, look.ink), null); compoundDrawablePadding = k.dp(8); contentDescription = "Remove ${appName(a)}" }) }
                 r.addView(k.button("Add an app", true) { pickApp { set((Store.voiceApps + it).distinct()) } }) }
             sw("Read the message too", "Turned off, it only says who wrote.", Store.voiceWhole) { Store.voiceWhole = it }
             sw("Only with headphones", "Wired or Bluetooth.", Store.voiceHeadphones) { Store.voiceHeadphones = it }
             add(k.button("Try the voice") { Voice.say(c, aloud("Iris", "Maya", "", "Are you close? We got the table by the window.", Store.voiceWhole)) }, w = -2, top = 6)
         }
 
-        add(k.head("Repair itself")); if (Allowed.secure(c)) add(k.text("✓  Iris may turn Accessibility on again by itself after Android has switched it off.", 15f, look.sub))
+        add(k.head("Repair itself")); if (Allowed.secure(c)) add(k.text("Iris may turn Accessibility on again by itself after Android has switched it off.", 15f, look.sub).apply { setCompoundDrawables(Glyph(look.d, Icon.CHECK, look.good), null, null, null); compoundDrawablePadding = k.dp(8) })
         else {
             add(k.text("Optional. Battery savers sometimes switch Accessibility off. After one command from a computer, Iris turns it on again by itself. USB debugging must be on, and Auto Blocker off.", 15f, look.sub)); val cmd = "adb shell pm grant $packageName android.permission.WRITE_SECURE_SETTINGS"
-            add(k.text(cmd, 14f).apply { typeface = android.graphics.Typeface.MONOSPACE; background = round(look.well, 14f); setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12)); setTextIsSelectable(true) }, top = 10)
+            add(k.text(cmd).apply { background = k.sheet(r = 4); setPadding(k.dp(14), k.dp(12), k.dp(14), k.dp(12)); setTextIsSelectable(true) }, top = 10)
             add(k.button("Copy command") { clip("command", cmd) }, w = -2, top = 8)
         }
 
@@ -402,13 +407,13 @@ class MainActivity : Activity() {
 
     /** What is left of the last crashes, for the user to look at, copy or send. */
     private fun crash(page: LinearLayout) {
-        val all = Crashes.all(); val f = all.firstOrNull() ?: return; val box = k.column().apply { background = round(look.well, 18f); setPadding(k.dp(14), k.dp(14), k.dp(14), k.dp(14)) }; page.add(box, top = 18)
-        val ended = Crashes.ended(f); box.addView(k.text((if (ended) "Iris crashed " else "Iris had a problem ") + Diary.time(Crashes.at(f)) + if (all.size > 1) ", and ${all.size - 1} more before that" else "", 16f, bold = true))
+        val all = Crashes.all(); val f = all.firstOrNull() ?: return; val box = k.column().apply { background = k.sheet(); setPadding(k.dp(14), k.dp(14), k.dp(14), k.dp(14)) }; page.add(box, top = 18)
+        val ended = Crashes.ended(f); box.addView(k.text((if (ended) "Iris crashed " else "Iris had a problem ") + Diary.time(Crashes.at(f)) + if (all.size > 1) ", and ${all.size - 1} more before that" else "", 16f))
         box.addView(k.text((if (ended) "It started again by itself." else "It kept running.") + " The report says what went wrong, not what your notifications say or which apps they are from. An issue on GitHub is public.", 15f, look.sub))
         val r = Flow(this, k.dp(8)); box.add(r, top = 10)
         r.addView(k.button("Open a GitHub issue", true) { clip("Iris crash report", f.readText()); open(Intent(Intent.ACTION_VIEW, Crashes.issue(f))) })
         r.addView(k.button("Copy the report") { clip("Iris crash report", f.readText()) })
-        r.addView(k.button("Show it") { AlertDialog.Builder(this).setTitle("Crash report").setMessage(f.readText()).setPositiveButton("OK", null).show() })
+        r.addView(k.button("Show it") { show("Crash report", f.readText()) })
         r.addView(k.button("Remove") { Crashes.clear(); page() })
     }
     private fun clip(label: String, s: String) { getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, s)); say("Copied") }
@@ -416,27 +421,40 @@ class MainActivity : Activity() {
     /** Samsung's own page for this, which older versions don't have. There the app's battery settings are the next best place. */
     private fun neverSleep() {
         val i = Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY").setPackage("com.samsung.android.lool").putExtra("activity_type", 2)
-        runCatching { startActivity(i) }.onFailure { say("Open Battery here and choose Unrestricted"); open(appInfo()) }
+        runCatching { startActivity(i) }.onFailure { say("Open Battery here and choose Unrestricted", leaving = true); open(appInfo()) }
     }
     private fun open(i: Intent) { runCatching { startActivity(i) }.onFailure { say("This device has no such settings page") } }
 
     // ---- small dialogs
 
     private fun offer(r: Updates.Release) {
-        AlertDialog.Builder(this).setTitle("Iris ${r.version} is ready").setMessage("You have ${BuildConfig.VERSION_NAME}.\n\n${r.notes}".trim()).setPositiveButton("Update") { _, _ ->
-            if (!Updates.possible) return@setPositiveButton say("This build can't check signatures, so it can't update itself")
+        k.window("Iris ${r.version} is ready", k.text("You have ${BuildConfig.VERSION_NAME}.\n\n${r.notes}".trim(), 15f, look.sub), "Update" to {
+            if (!Updates.possible) say("This build can't check signatures, so it can't update itself")
             // saved, because Android 11 closes the app when this permission is given
-            if (!packageManager.canRequestPackageInstalls()) { say("Allow Iris to install its updates, then tap Update again"); Store.checked = 0; Store.save(); return@setPositiveButton open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
-            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }; val box = FrameLayout(this).apply { setPadding(k.dp(24), k.dp(16), k.dp(24), 0); addView(bar) }
-            val d = AlertDialog.Builder(this).setTitle("Getting ${r.version}").setView(box).setCancelable(false).show()
-            Updates.fetch(this, r, { bar.progress = (it * 1000).toInt() }) { e -> if (!isDestroyed) { d.dismiss(); if (e != null) say(e) } }
-        }.setNeutralButton("Later", null).setNegativeButton("Skip this version") { _, _ -> Store.skipped = r.version; Store.save() }.show()
+            else if (!packageManager.canRequestPackageInstalls()) { say("Allow Iris to install its updates, then tap Update again", leaving = true); Store.checked = 0; Store.save(); open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) }
+            else { val m = Meter(this, look); val w = k.window("Getting ${r.version}", m, stays = true); Updates.fetch(this, r, { m.part = it }) { e -> if (!isDestroyed) { w.dismiss(); if (e != null) say(e) } } }
+        }, "Later" to {}, "Skip this version" to { Store.skipped = r.version; Store.save() })
     }
-    private fun pickOne(t: String, items: List<String>, f: (Int) -> Unit) { AlertDialog.Builder(this).setTitle(t).setItems(items.toTypedArray()) { _, i -> f(i) }.show() }
-    private fun ask(q: String, yes: String, f: () -> Unit) { AlertDialog.Builder(this).setMessage(q).setPositiveButton(yes) { _, _ -> f() }.setNegativeButton("Cancel", null).show() }
-    private fun type(t: String, v: String, f: (String) -> Unit) { val e = EditText(this).apply { setText(v); setSingleLine() }; AlertDialog.Builder(this).setTitle(t).setView(FrameLayout(this).apply { setPadding(k.dp(20), k.dp(8), k.dp(20), 0); addView(e) }).setPositiveButton("OK") { _, _ -> f(e.text.toString().trim()) }.setNegativeButton("Cancel", null).show() }
+    private fun show(t: String, s: String) { k.window(t, k.text(s, 15f, look.sub).apply { setTextIsSelectable(true) }, "OK" to {}) }
+    private fun pickOne(t: String, items: List<String>, f: (Int) -> Unit) {
+        lateinit var w: Dialog; val list = k.column()
+        items.forEachIndexed { i, s -> if (i > 0) list.addView(k.line()); list.addView(k.text(s).apply { gravity = Gravity.CENTER_VERTICAL; minHeight = k.dp(48); setPadding(k.dp(4), k.dp(6), k.dp(4), k.dp(6)); setOnClickListener { w.dismiss(); f(i) } }) }
+        w = k.window(t, list)
+    }
+    private fun ask(q: String, yes: String, f: () -> Unit) { k.window(null, k.text(q), yes to f, "Cancel" to {}) }
+    private fun type(t: String, v: String, f: (String) -> Unit) { var now = v; k.window(t, field(v, t) { now = it }, "OK" to { f(now.trim()) }, "Cancel" to {}) }
+    /** A clock with a button above and below the hours and the minutes. */
+    private fun pickTime(v: Int, f: (Int) -> Unit) {
+        var now = v; val row = k.row().apply { gravity = Gravity.CENTER; setPadding(0, k.dp(4), 0, k.dp(4)) }
+        fun part(step: Int, name: String, text: () -> String) = k.column().apply {
+            gravity = Gravity.CENTER; val t = k.text(text(), 46f).apply { gravity = Gravity.CENTER }; fun go(n: Int) { now = (now + n + 1440) % 1440; for (i in 0 until row.childCount) (row.getChildAt(i).tag as? () -> Unit)?.invoke() }
+            tag = { t.text = text() }; addView(k.icon(Icon.UP, "Later, $name") { go(step) }, LinearLayout.LayoutParams(k.dp(72), k.dp(48))); addView(t); addView(k.icon(Icon.DOWN, "Earlier, $name") { go(-step) }, LinearLayout.LayoutParams(k.dp(72), k.dp(48)))
+        }
+        row.addView(part(60, "hours") { "%02d".format(now / 60) }); row.addView(k.text(":", 46f)); row.addView(part(5, "minutes") { "%02d".format(now % 60) })
+        k.window("From", row, "OK" to { f(now) }, "Cancel" to {})
+    }
     private fun field(v: String, hint: String, set: (String) -> Unit) = EditText(this).apply {
-        setText(v); this.hint = hint; textSize = 16f; setTextColor(look.ink); setHintTextColor(look.sub); setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE; minHeight = k.dp(48); setPadding(k.dp(14), 0, k.dp(14), 0); background = round(look.panel, 14f, look.line)
+        with(k) { letters(15f) }; setText(v); this.hint = hint; setHintTextColor(look.sub); setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE; minHeight = k.dp(48); setPadding(k.dp(12), 0, k.dp(12), 0); background = k.slot()
         addTextChangedListener(object : TextWatcher { override fun afterTextChanged(e: Editable) = set(e.toString()); override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}; override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {} })
     }
 

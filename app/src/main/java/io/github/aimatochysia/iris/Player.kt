@@ -73,8 +73,7 @@ object Player {
         // two ways to turn the screen on, because Android has been making each of them harder: this one, and the flag on the window
         @Suppress("DEPRECATION") val woke = if (!dark) null else power.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "iris:show").apply { setReferenceCounted(false) }
         val p = Playing(scene, pkg, wm, stage, woke)
-        // more than 1080 pixels across can't be told apart in motion, so larger tablets draw smaller and the display scales it up for free
-        val scale = scale(size)
+        val scale = scale(size, scene)
         p.show = Gl.Show(scene, pkg, if (scene.layers.any { it.tint == "app" && !it.off }) tint() else 0, dp * scale, corner(wm, dp) * scale, waiting = dark) { why ->
             main.post { if (now === p) { if (why != null) Diary.note("Drawing failed: $why", pkg); stop(true) } }
         }
@@ -132,10 +131,11 @@ object Player {
     /** The screen turned: fit the window to it. */
     fun turned() {
         val p = now ?: return; val size = size(p.wm); val lp = p.stage.layoutParams as WindowManager.LayoutParams; if (lp.width == size.x && lp.height == size.y) return
-        lp.width = size.x; lp.height = size.y; fit(p.stage, size, scale(size)); runCatching { p.wm.updateViewLayout(p.stage, lp) }
+        lp.width = size.x; lp.height = size.y; fit(p.stage, size, scale(size, p.scene)); runCatching { p.wm.updateViewLayout(p.stage, lp) }
     }
 
-    private fun scale(size: Point) = min(1f, 1080f / min(size.x, size.y))
+    /** More than 1080 pixels across can't be told apart in motion, so larger tablets draw smaller and the display scales it up for free. Dots are little work anyway, and would get blurred edges. */
+    private fun scale(size: Point, scene: Scene) = if (scene.dots > 0f) 1f else min(1f, 1080f / min(size.x, size.y))
     private fun fit(stage: SurfaceView, size: Point, scale: Float) { if (scale < 1f) stage.holder.setFixedSize((size.x * scale).toInt(), (size.y * scale).toInt()) }
 
     @Suppress("DEPRECATION")

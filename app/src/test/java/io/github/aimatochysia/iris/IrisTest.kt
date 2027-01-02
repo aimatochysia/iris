@@ -30,14 +30,22 @@ class IrisTest {
         val old = Scene.of(JSONObject("""{"dur":6,"layers":[{"alpha":0.8}]}""")); assertEquals(.8f, old.layers[0].alphaMin); assertEquals(.8f, old.layers[0].alphaMax); assertEquals(6f, old.seconds); assertEquals(0f, old.uneven)
         val s = Scene.of(JSONObject("""{"dur":6,"pace":2,"alpha":0.5,"uneven":9,"layers":[{"alpha":0.6,"alphaMin":0.9}]}""")); assertEquals(3f, s.seconds); assertEquals(.5f, s.alpha); assertEquals(1f, s.uneven); assertEquals(.6f, s.layers[0].alphaMin)
     }
+    @T fun `scenes are made of dots unless they say otherwise`() {
+        fun dots(px: String) = Scene.of(JSONObject("""{"dur":6,$px"layers":[{}]}""")).dots
+        assertEquals(DOTS, dots("")); assertEquals(0f, dots(""""px":0,""")); assertEquals(2.5f, dots(""""px":2.5,""")); assertEquals(8f, dots(""""px":99,"""))
+    }
     @T fun `every built-in picture has a file`() {
         assertEquals(java.io.File("src/main/assets/art").list()!!.map { "art-" + it.removeSuffix(".png") }.toSet(), ART.toSet())
         assertTrue(presets().flatMap { it.layers }.flatMap { it.pics }.filter { it.startsWith("art-") }.all { it in ART })
     }
     @T fun `pixel art is told from smooth pictures`() {
         val sky = 0xFFCFF0FF.toInt(); val shade = 0xFFB1DEEC.toInt()
-        assertTrue(pixelArt(intArrayOf(0, sky, shade, sky))); assertFalse(pixelArt(intArrayOf(0, sky, 0x80CFF0FF.toInt())))
+        assertTrue(pixelArt(intArrayOf(0, sky, shade, sky))); assertTrue(pixelArt(intArrayOf(0, sky, 0x80CFF0FF.toInt())))
         assertFalse(pixelArt(IntArray(200) { 0xFF000000.toInt() or it })); assertFalse(pixelArt(IntArray(4)))
+    }
+    @T fun `enlarged pixel art gets back to its dots`() {
+        val dots = intArrayOf(0, 1, 1, 2, 0, 1); fun big(n: Int) = IntArray(6 * n * n) { dots[it / (3 * n) / n * 3 + it % (3 * n) / n] }
+        assertEquals(10, enlarged(big(10), 30)); assertEquals(4, enlarged(big(4), 12)); assertEquals(1, enlarged(dots, 3)); assertEquals(1, enlarged(IntArray(100) { it }, 10))
     }
     @T fun `preset ids are unique and the default rules point at them`() {
         val ids = presets().map { it.id }; assertEquals(ids.size, ids.toSet().size); assertTrue((presetBands().map { it.to } + presetRules().map { it.to }).all { it in ids })

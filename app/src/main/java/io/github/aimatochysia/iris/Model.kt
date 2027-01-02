@@ -67,10 +67,12 @@ inline fun <reified T : Enum<T>> pick(name: String, or: T): T = enumValues<T>().
 
 data class Scene(var name: String, var length: Float = 6f, val layers: MutableList<Layer> = mutableListOf(Layer()), val id: String = UUID.randomUUID().toString(),
     /** For all layers together: how fast time runs, how visible they are, and how far from the edges pictures may start and end. */
-    var pace: Float = 1f, var alpha: Float = 1f, var uneven: Float = 0f) {
+    var pace: Float = 1f, var alpha: Float = 1f, var uneven: Float = 0f,
+    /** How large the dots are that it is drawn with, or 0 for a smooth picture. */
+    var dots: Float = DOTS) {
     /** How long it really takes. [length] is how long it takes at normal speed. */
     val seconds get() = length / pace
-    fun json(): JSONObject = JSONObject().put("iris", 1).put("id", id).put("name", name).put("dur", length.toDouble()).put("pace", num(pace)).put("alpha", num(alpha)).put("uneven", num(uneven)).put("layers", JSONArray(layers.map { it.json() }))
+    fun json(): JSONObject = JSONObject().put("iris", 1).put("id", id).put("name", name).put("dur", length.toDouble()).put("pace", num(pace)).put("alpha", num(alpha)).put("uneven", num(uneven)).put("px", num(dots)).put("layers", JSONArray(layers.map { it.json() }))
     fun copy(): Scene = of(json(), newId = true)
 
     companion object {
@@ -80,10 +82,13 @@ data class Scene(var name: String, var length: Float = 6f, val layers: MutableLi
             require(layers.isNotEmpty()) { "no layers" }
             fun f(k: String, d: Double, lo: Float, hi: Float) = o.optDouble(k, d).let { if (it.isFinite()) it else d }.toFloat().coerceIn(lo, hi)
             return Scene(o.optString("name", "Scene").take(60).ifBlank { "Scene" }, f("dur", 6.0, 1f, 30f), layers,
-                o.optString("id").takeIf { it.isNotBlank() && !newId } ?: UUID.randomUUID().toString(), f("pace", 1.0, .25f, 4f), f("alpha", 1.0, .05f, 1f), f("uneven", 0.0, 0f, 1f))
+                o.optString("id").takeIf { it.isNotBlank() && !newId } ?: UUID.randomUUID().toString(), f("pace", 1.0, .25f, 4f), f("alpha", 1.0, .05f, 1f), f("uneven", 0.0, 0f, 1f), f("px", DOTS.toDouble(), 0f, 8f))
         }
     }
 }
+
+/** Four pixels of a phone's screen, and the size the pictures that come with Iris are drawn for. */
+const val DOTS = 1.5f
 
 enum class Test(val label: String) { WORD("Message has"), PERSON("Is from"), APP("App is") }
 
@@ -143,9 +148,20 @@ fun newer(tag: String, current: String): Boolean {
     return false
 }
 
-/** Pixel art has few colours and no soft edges. It is enlarged dot by dot, because smoothing would blur it. */
+/** Pixel art has few colours, of which some may be see-through. It is enlarged dot by dot, because smoothing would blur it. */
 fun pixelArt(pixels: IntArray): Boolean {
     val colours = HashSet<Int>()
-    for (p in pixels) { val a = p ushr 24; if (a == 0) continue; if (a != 255) return false; if (colours.add(p) && colours.size > 64) return false }
+    for (p in pixels) if (p ushr 24 != 0 && colours.add(p) && colours.size > 64) return false
     return colours.isNotEmpty()
+}
+
+/** How many pixels long and high each dot is in pixel art that was enlarged when it was saved. 1 for every other picture. */
+fun enlarged(pixels: IntArray, width: Int): Int {
+    tailrec fun common(a: Int, b: Int): Int = if (b == 0) a else common(b, a % b)
+    var n = common(width, pixels.size / width)
+    for (i in pixels.indices) {
+        if (n == 1) break; val x = i % width; val y = i / width
+        if (x > 0 && pixels[i] != pixels[i - 1]) n = common(n, x); if (y > 0 && pixels[i] != pixels[i - width]) n = common(n, y)
+    }
+    return n
 }

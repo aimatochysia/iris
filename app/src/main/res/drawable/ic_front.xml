@@ -1,6 +1,8 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#CFC8FF" android:pathData="M54,80C30,76 24,58 26,44C42,46 52,58 54,80Z" />
-    <path android:fillColor="#CFC8FF" android:pathData="M54,80C78,76 84,58 82,44C66,46 56,58 54,80Z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M54,80C40,62 42,42 54,26C66,42 68,62 54,80Z" />
-    <path android:fillColor="#FFD23F" android:pathData="M54,72C49,64 50,56 54,49C58,56 59,64 54,72Z" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="54" android:viewportHeight="54">
+    <path android:fillColor="#1B1440" android:pathData="M26,15h2v1h-2zM25,16h4v2h-4zM24,18h6v2h-6zM23,20h8v4h-8zM18,22h3v1h-3zM33,22h3v1h-3zM16,23h6v1h-6zM32,23h6v1h-6zM15,24h24v5h-24zM16,29h22v2h-22zM17,31h20v2h-20zM18,33h18v1h-18zM19,34h16v1h-16zM20,35h14v1h-14zM22,36h10v1h-10zM25,37h4v1h-4z" />
+    <path android:fillColor="#CFC8FF" android:pathData="M18,23h3v1h-3zM33,23h3v1h-3zM16,24h6v5h-6zM32,24h6v5h-6zM17,29h5v2h-5zM32,29h5v2h-5zM18,31h5v2h-5zM31,31h5v2h-5zM19,33h4v1h-4zM31,33h4v1h-4zM20,34h4v1h-4zM30,34h4v1h-4zM22,35h3v1h-3zM29,35h3v1h-3zM25,36h1v1h-1zM28,36h1v1h-1z" />
+    <path android:fillColor="#A79EFF" android:pathData="M16,27h1v2h-1zM37,27h1v2h-1zM17,29h1v2h-1zM36,29h1v2h-1zM18,31h1v1h-1zM35,31h1v1h-1zM18,32h2v1h-2zM34,32h2v1h-2zM19,33h2v1h-2zM33,33h2v1h-2zM20,34h2v1h-2zM32,34h2v1h-2zM22,35h2v1h-2zM30,35h2v1h-2zM25,36h1v1h-1zM28,36h1v1h-1z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M26,16h2v2h-2zM25,18h4v2h-4zM24,20h6v4h-6zM23,24h8v7h-8zM24,31h6v3h-6zM25,34h4v1h-4zM26,35h2v1h-2z" />
+    <path android:fillColor="#E4DFFF" android:pathData="M23,24h1v7h-1zM30,24h1v7h-1zM24,31h1v2h-1zM29,31h1v2h-1zM24,33h2v1h-2zM28,33h2v1h-2zM25,34h4v1h-4zM26,35h2v1h-2z" />
+    <path android:fillColor="#FFD23F" android:pathData="M26,25h2v2h-2zM25,27h4v1h-4zM24,28h6v2h-6zM25,30h4v1h-4zM26,31h2v1h-2z" />
 </vector>
