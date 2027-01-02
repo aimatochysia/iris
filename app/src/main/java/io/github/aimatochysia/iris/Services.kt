@@ -66,15 +66,15 @@ class Listener : NotificationListenerService() {
         fun text(vararg keys: String) = keys.firstNotNullOfOrNull { k -> safe { x.getCharSequence(k)?.toString() }?.takeIf(String::isNotBlank) }.orEmpty()
         val last = safe { x.getParcelableArray(Notification.EXTRA_MESSAGES)?.lastOrNull() as? Bundle }
         val who = safe { last?.getParcelable<Person>("sender_person") }; val me = safe { x.getParcelable<Person>(Notification.EXTRA_MESSAGING_PERSON) }
-        val from = (who?.name ?: safe { last?.getCharSequence("sender") })?.toString().orEmpty()
+        val sender = who?.name ?: safe { last?.getCharSequence("sender") }; val from = sender?.toString().orEmpty()
         return Post(
             sbn.key, sbn.groupKey.orEmpty(), sbn.packageName, System.currentTimeMillis(), rank?.importance ?: NotificationManager.IMPORTANCE_DEFAULT,
             text(Notification.EXTRA_CONVERSATION_TITLE, Notification.EXTRA_TITLE), text(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT), from,
-            chat = last != null || n.category == Notification.CATEGORY_MESSAGE || Build.VERSION.SDK_INT >= 30 && rank?.isConversation == true,
+            chat = last != null || n.category == Notification.CATEGORY_MESSAGE || Build.VERSION.SDK_INT >= 31 && rank?.isConversation == true,
             once = n.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0,
             summary = n.flags and Notification.FLAG_GROUP_SUMMARY != 0, child = n.group != null && n.flags and Notification.FLAG_GROUP_SUMMARY == 0, loud = n.groupAlertBehavior,
             held = rank != null && !rank.matchesInterruptionFilter(), heard = if (Build.VERSION.SDK_INT >= 29) rank?.lastAudiblyAlertedMillis ?: 0 else 0,
-            sent = safe { last?.getLong("time") } ?: 0, own = last != null && (from.isEmpty() || who != null && me != null && who.key == me.key && from == me.name?.toString()),
+            sent = safe { last?.getLong("time") } ?: 0, own = last != null && (who == null && sender == null || who != null && me != null && who.key == me.key && from == me.name?.toString()),
             color = n.color, scene = if (sbn.packageName == packageName) x.getString(TEST_SCENE) else null,
         )
     }
