@@ -42,15 +42,20 @@ class Listener : NotificationListenerService() {
     override fun onListenerConnected() {
         connected = this; alerts.forget(); val now = System.currentTimeMillis()
         // what is in the shade already is not news, except when it came while Iris was starting
-        runCatching { activeNotifications.orEmpty() }.getOrDefault(emptyArray()).filter(::counts).map { it.postTime to read(it, runCatching { currentRanking }.getOrNull()) }
-            .forEach { (at, p) -> if (now - at < CATCH_UP && !Crashes.recent) consider(p) else alerts.known(p) }
+        val map = runCatching { currentRanking }.getOrNull()
+        for (n in runCatching { activeNotifications.orEmpty() }.getOrDefault(emptyArray())) { val p = take(n, map) ?: continue; if (now - n.postTime < CATCH_UP && !Crashes.recent) consider(p) else alerts.known(p) }
         Guard.sync(this); Health.look(this)
     }
     override fun onListenerDisconnected() { if (connected === this) connected = null }
     override fun onDestroy() { if (connected === this) connected = null; super.onDestroy() }
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); Player.turned() }
     override fun onNotificationRemoved(sbn: StatusBarNotification) = alerts.gone(sbn.key)
-    override fun onNotificationPosted(sbn: StatusBarNotification, map: RankingMap) { if (counts(sbn)) consider(read(sbn, map)) }
+    override fun onNotificationPosted(sbn: StatusBarNotification, map: RankingMap) { take(sbn, map)?.let(::consider) }
+
+    /** Null when it doesn't count. When something about one can't be read, it still plays, and doesn't take the next ones down with it. */
+    private fun take(sbn: StatusBarNotification, map: RankingMap?): Post? = try { if (counts(sbn)) read(sbn, map) else null } catch (e: Throwable) {
+        Crashes.caught(e); Post(sbn.key, sbn.groupKey.orEmpty(), sbn.packageName, System.currentTimeMillis(), NotificationManager.IMPORTANCE_DEFAULT)
+    }
 
     /** Calls have a screen of their own. Players, downloads and timers update all the time. */
     private fun counts(sbn: StatusBarNotification): Boolean {
@@ -94,11 +99,13 @@ class Listener : NotificationListenerService() {
     @SuppressLint("WakelockTimeout") private fun stayAwake() = awake.acquire(6_000)
 
     private fun play(p: Post) {
-        val c = Calendar.getInstance(); val pick = choose(Store.rules, Store.bands, p.pkg, p.title, p.text, c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE), p.from)
-        val scene = p.scene?.let(Store::scene) ?: Store.scene(pick.to)
-        Voice.read(this, p)
-        Diary.note(if (scene == null) "No effect, as your rules say" else Player.show(scene, p.pkg) { tint(p) }.text, p.pkg)
-        if (Player.access == null) Health.look(this)
+        try {
+            val c = Calendar.getInstance(); val pick = choose(Store.rules, Store.bands, p.pkg, p.title, p.text, c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE), p.from)
+            val scene = p.scene?.let(Store::scene) ?: Store.scene(pick.to)
+            Diary.note(if (scene == null) "No effect, as your rules say" else Player.show(scene, p.pkg) { tint(p) }.text, p.pkg)
+            Voice.read(this, p)
+            if (Player.access == null) Health.look(this)
+        } catch (e: Throwable) { Crashes.caught(e) }
     }
 
     /** The colour the app gave its notification, or else the average colour of its icon. */

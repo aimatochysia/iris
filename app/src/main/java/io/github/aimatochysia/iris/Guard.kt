@@ -64,21 +64,26 @@ object Health {
     private const val GRACE = 15_000L
     private val main = Handler(Looper.getMainLooper())
     private val born = SystemClock.elapsedRealtime()
+    private var since = 0L
     private var looked = 0L
     private var told = false
 
-    /** After a start, Android needs a moment to connect. */
+    /** Android needs a moment to connect, mostly after a start. */
     fun later(c: Context) { main.postDelayed({ look(c) }, GRACE + 1000) }
 
     /** Whether Android had its time and still hasn't connected something that is switched on. */
     fun stuck(c: Context, what: Any?, on: Boolean) = on && what == null && SystemClock.elapsedRealtime() - born > GRACE
 
     fun look(c: Context) {
-        val app = c.applicationContext; val t = SystemClock.elapsedRealtime(); val access = Player.access != null
+        val app = c.applicationContext; val t = SystemClock.elapsedRealtime(); val access = Player.access != null; val deaf = Listener.connected == null && Allowed.listening(app)
         if (access && told) { told = false; app.getSystemService(NotificationManager::class.java).cancel(2) }
-        if (!Store.on || t - born < GRACE || t - looked < 60_000 && looked > 0) return
+        if (!Store.on || t - born < GRACE) return
+        if (!deaf && (access || !Store.hadAccess && !Allowed.access(app))) { since = 0; return }
+        // for a moment this is normal, such as right after someone has switched it on
+        if (since == 0L) { since = t; return later(app) }
+        if (t - since < GRACE || t - looked < 60_000 && looked > 0) return
         looked = t
-        if (stuck(app, Listener.connected, Allowed.listening(app))) { Diary.note("Notification access is on, but Android has not connected it. Asked again"); Listener.reconnect(app) }
+        if (deaf) { Diary.note("Notification access is on, but Android has not connected it. Asked again"); Listener.reconnect(app) }
         if (access) return
         when {
             Allowed.access(app) -> if (Allowed.secure(app)) { Diary.note("Accessibility was on, but not connected. Switched it off and on"); turnOn(app) } else tell(app, "Accessibility is on, but Android has not connected it. Turn it off and on again.")

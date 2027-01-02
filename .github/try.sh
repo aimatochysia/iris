@@ -64,10 +64,10 @@ tap() {
   local at; for _ in 1 2 3 4; do at=$(where "$1"); [ -z "$at" ] || { sh input tap $at; sleep 1.5; return; }; sleep 1; done
   no "could not find \"$1\" on the screen, only: $(adb exec-out cat /sdcard/ui.xml | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | head -n 40 | paste -sd'|')"
 }
-# reach TEXT: scrolls down until this is well on the screen
+# reach TEXT [up]: scrolls down, or up, until this is well on the screen
 reach() {
-  local at; for _ in $(seq 12); do at=$(where "$1"); [ -z "$at" ] || [ "${at#* }" -gt $((h * 3 / 4)) ] || return 0
-    sh input swipe $((w * 3 / 4)) $((h * 9 / 10)) $((w * 3 / 4)) $((h * 11 / 20)) 600; sleep 1; done
+  local at a=$((h * 9 / 10)) b=$((h * 11 / 20)); [ "${2:-}" != up ] || { a=$((h * 11 / 20)); b=$((h * 9 / 10)); }
+  for _ in $(seq 12); do at=$(where "$1"); [ -z "$at" ] || [ "${at#* }" -gt $((h * 3 / 4)) ] || return 0; sh input swipe $((w * 3 / 4)) $a $((w * 3 / 4)) $b 600; sleep 1; done
 }
 # played NAME: something is drawn soon, and is gone again a while later
 played() {
@@ -89,7 +89,7 @@ sh appops set "$id" SYSTEM_ALERT_WINDOW allow
 sh dumpsys deviceidle whitelist "+$id" > /dev/null
 tap Setup; shot 02-setup
 guarded 'after the first start'
-reach 'Read messages aloud'; tap 'Read messages aloud'; reach 'Try the voice'; tap 'Try the voice'; shot 02-voice; tap 'Read messages aloud'
+reach 'Read messages aloud'; tap 'Read messages aloud'; reach 'Try the voice'; tap 'Try the voice'; shot 02-voice; reach 'Read messages aloud' up; tap 'Read messages aloud'
 tap Scenes; sleep 3; shot 03-scenes
 tap 'Pixel clouds'; at=$(where 'Play full screen'); sleep 4; sh input tap $at; played 03-pixel-clouds; tap 'Drifting clouds' # the service needs a moment after a lookup
 if [ "$api" -ge 29 ]; then # Android 9 hides dialogs from lookups
@@ -157,12 +157,12 @@ guarded 'after it was stopped'; dark 21-stopped
 keep log-2
 was=$(running); sh am crash "$id"; sleep 12; [ -n "$(running)" ] && [ "$(running)" != "$was" ] && ok 'came back after a crash' || no 'did not come back after a crash'
 guarded 'after a crash'; dark 22-crashed; adb logcat -d | grep -E ' [EWI] Iris ' | cut -c1-200 | tail -n 20 || true; adb logcat -c || true
-sh am start -n "$id/$id.MainActivity" > /dev/null; sleep 3; tap Setup; reach 'Show it'; shot 23-crash-report; tap 'Show it'; sleep 1; shot 23-crash-report-open; sh input keyevent KEYCODE_BACK
-[ -n "$(where 'Open a GitHub issue')" ] && ok 'the crash report is there' || no 'there is no crash report'
+sh am start -n "$id/$id.MainActivity" > /dev/null; sleep 3; tap Setup; reach 'Open a GitHub issue'; shot 23-crash-report
+[ -n "$(where 'Open a GitHub issue')" ] && ok 'the crash report is there' || no 'there is no crash report'; reach 'Show it'; tap 'Show it'; sleep 1; shot 23-crash-report-open; sh input keyevent KEYCODE_BACK
 # a battery saver that force-stops the app also switches its accessibility service off
 sh pm grant "$id" android.permission.WRITE_SECURE_SETTINGS; sh am force-stop "$id"; sleep 2; echo "after a force stop: $(sh settings get secure enabled_accessibility_services)"
-sh am start -n "$id/$id.MainActivity" > /dev/null; sleep 20; sh settings get secure enabled_accessibility_services | grep -q "$id" && ok 'switched accessibility on again' || no 'left accessibility switched off'
-reach 'Show all'; shot 24-lately; sh input keyevent KEYCODE_HOME; sleep 2
+sh am start -n "$id/$id.MainActivity" > /dev/null; sleep 40; sh settings get secure enabled_accessibility_services | grep -q "$id" && ok 'switched accessibility on again' || no 'left accessibility switched off'
+tap Setup; reach 'Show all'; shot 24-lately; sh input keyevent KEYCODE_HOME; sleep 2
 
 sh locksettings set-pin 1234 > /dev/null
 send Maya 'A secret on the lock screen' KEYCODE_SLEEP KEYCODE_WAKEUP; played 30-locked; [ "$api" -lt 29 ] || dark 30-locked-screen-off

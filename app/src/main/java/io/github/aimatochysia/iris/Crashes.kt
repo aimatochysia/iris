@@ -37,8 +37,18 @@ object Crashes {
         }
     }
 
+    private val seen = HashSet<String>()
+    /** Something went wrong, but Iris can go on. The same problem is kept only once. */
+    fun caught(e: Throwable) {
+        Log.e("Iris", "went on after this", e); val trace = Log.getStackTraceString(e).ifBlank { e.toString() }
+        if (seen.add(trace.lines().take(4).joinToString("\n"))) runCatching { store("Problem", trace, System.currentTimeMillis()) }
+        Diary.note("Something went wrong in Iris. There is a report about it in Setup")
+    }
+
     fun all(): List<File> = dir.listFiles().orEmpty().filter { it.name.endsWith(".md") }.sortedByDescending { at(it) }
     fun at(f: File) = f.nameWithoutExtension.toLongOrNull() ?: 0
+    /** Whether Iris ended, and did not just have a problem. */
+    fun ended(f: File) = runCatching { !f.useLines { it.first() }.startsWith("**Problem") }.getOrDefault(true)
     fun clear() { dir.listFiles().orEmpty().forEach { it.delete() } }
 
     private fun store(what: String, trace: String, at: Long) {

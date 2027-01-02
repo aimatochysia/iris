@@ -338,6 +338,8 @@ class MainActivity : Activity() {
             if (ok != true) r.addView(k.button(label, ok == false) { go() }); addView(k.line())
         }
         val heard = Allowed.listening(c); val deaf = Health.stuck(c, Listener.connected, heard); val draws = Allowed.access(c); val lost = Health.stuck(c, Player.access, draws); val overlay = Allowed.overlay(c)
+        // whatever was just switched on may be connected a moment after this page shows
+        val was = listOf(Listener.connected, Player.access); main.postDelayed({ if (!isDestroyed && tab == Tab.SETUP && was != listOf(Listener.connected, Player.access)) page() }, 2500)
         step("Notification access", if (deaf) "It is on, but Android has not connected it. Turn it off and on again, or restart the phone." else "Lets Iris see that a notification arrived, and from whom.", heard && !deaf, if (deaf) "Fix" else "Allow") { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         step("Accessibility", if (lost) "It is on, but Android has not connected it. Turn it off and on again." else "Needed for the lock screen and for when the screen is off. Iris only draws and reads no screen content.", draws && !lost, if (lost) "Fix" else "Allow") {
             if (lost && Allowed.secure(c)) { Health.turnOn(c); say("Switched off and on"); main.postDelayed({ if (!isDestroyed && tab == Tab.SETUP) page() }, 3000) } else open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -393,8 +395,8 @@ class MainActivity : Activity() {
     /** What is left of the last crashes, for the user to look at, copy or send. */
     private fun crash(page: LinearLayout) {
         val all = Crashes.all(); val f = all.firstOrNull() ?: return; val box = k.column().apply { background = round(look.well, 18f); setPadding(k.dp(14), k.dp(14), k.dp(14), k.dp(14)) }; page.add(box, top = 18)
-        box.addView(k.text("Iris crashed ${Diary.time(Crashes.at(f))}" + if (all.size > 1) ", and ${all.size - 1} more before that" else "", 16f, bold = true))
-        box.addView(k.text("It started again by itself. The report says what went wrong, not what your notifications say or which apps they are from. An issue on GitHub is public.", 15f, look.sub))
+        val ended = Crashes.ended(f); box.addView(k.text((if (ended) "Iris crashed " else "Iris had a problem ") + Diary.time(Crashes.at(f)) + if (all.size > 1) ", and ${all.size - 1} more before that" else "", 16f, bold = true))
+        box.addView(k.text((if (ended) "It started again by itself." else "It kept running.") + " The report says what went wrong, not what your notifications say or which apps they are from. An issue on GitHub is public.", 15f, look.sub))
         val r = Flow(this, k.dp(8)); box.add(r, top = 10)
         r.addView(k.button("Open a GitHub issue", true) { clip("Iris crash report", f.readText()); open(Intent(Intent.ACTION_VIEW, Crashes.issue(f))) })
         r.addView(k.button("Copy the report") { clip("Iris crash report", f.readText()) })
