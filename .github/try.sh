@@ -50,6 +50,8 @@ guarded() {
 }
 # linked: whether Android has connected the accessibility service, and not only switched it on
 linked() { sh dumpsys accessibility | has 'Service\[label=Iris'; }
+# ticks: how long the app has worked so far, in hundredths of a second
+ticks() { sh cat "/proc/$(running)/stat" | awk 'NR == 1 { print $14 + $15 }'; }
 awake() { sh dumpsys power | grep -oE 'mWakefulness=[A-Za-z]+' | cut -d= -f2; }
 # send TITLE TEXT [KEY...]: a notification, after pressing these keys. Android 9 can't post one from the shell, so there the app's own test button does it
 send() {
@@ -171,6 +173,8 @@ if [ "$api" -ge 29 ]; then
   for n in One Two; do sh "cmd notification post -S messaging --conversation Family --message 'Maya:$n' chat '$n'" > /dev/null; played "13-chat-$n"; done
   sh cmd battery unplug; sh settings put global low_power 1; sleep 2; send Ana 'With battery saver on'; played 13-battery-saver; sh settings put global low_power 0; sh cmd battery reset
 fi
+sh am start -n "$id/$id.MainActivity" > /dev/null; sleep 3; sh input keyevent KEYCODE_HOME; sleep 5; was=$(ticks); sleep 10; used=$(($(ticks) - was))
+[ "$used" -lt 50 ] && ok "rests behind other apps: ${used}0 ms of work in 10 s" || no "works behind other apps: ${used}0 ms in 10 s"
 dark() { # dark NAME: an effect with the screen off, after which it goes off again
   send Maya 'With the screen off' KEYCODE_SLEEP; played "$1"
   sleep 2; now=$(awake); [ "$now" = Awake ] && no "$1: the screen stayed on afterwards" || ok "$1: screen off again, $now"

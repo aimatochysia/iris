@@ -12,7 +12,7 @@ import android.provider.Settings
 
 class App : Application() {
     override fun onCreate() {
-        super.onCreate(); Crashes.init(this); Diary.load(this); Pics.init(this); Store.load(this); Player.init(this)
+        super.onCreate(); Crashes.init(this); Diary.load(this); Pics.init(this); Store.load(this); Player.init(this); if (Store.starts == 0) { Store.starts = Boot.starts(this); Store.save() }
         Crashes.lastExits(Store.exits) { Store.exits = it; Store.save() }
         Diary.note("Iris started"); Health.later(this)
     }
@@ -21,7 +21,8 @@ class App : Application() {
 /** What the user has allowed so far. */
 object Allowed {
     private fun lists(c: Context, setting: String) = Settings.Secure.getString(c.contentResolver, setting).orEmpty().split(':').any { ComponentName.unflattenFromString(it)?.packageName == c.packageName }
-    fun listening(c: Context) = lists(c, "enabled_notification_listeners")
+    /** Android writes it down a moment after it has connected. */
+    fun listening(c: Context) = Listener.connected != null || lists(c, "enabled_notification_listeners")
     /** Switched on in Android's settings. Whether it is connected too is up to [Player.access]. */
     fun access(c: Context) = Player.access != null || lists(c, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
     fun overlay(c: Context) = Settings.canDrawOverlays(c)

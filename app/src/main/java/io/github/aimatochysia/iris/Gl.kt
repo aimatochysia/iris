@@ -64,7 +64,7 @@ object Gl {
 
     /** Surfaces must be let go before Android destroys them, so [detach] waits for the drawing thread. */
     fun attach(show: Show, surface: Surface, w: Int, h: Int) = handler.post {
-        show.target = surface; show.w = w; show.h = h; show.start = 0; show.done = false
+        show.target = surface; show.w = w; show.h = h; show.start = 0; show.done = false; show.retried = false
         val why = open(show); if (why != null) end(show, why) else { shows.add(show); if (show.waiting) load(show) else tick() }
     }
 

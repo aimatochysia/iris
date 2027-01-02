@@ -82,7 +82,7 @@ object Health {
     fun later(c: Context) { main.postDelayed({ look(c) }, GRACE + 1000) }
 
     /** Whether Android had its time and still hasn't connected something that is switched on. */
-    fun stuck(c: Context, what: Any?, on: Boolean) = on && what == null && SystemClock.elapsedRealtime() - born > GRACE
+    fun stuck(what: Any?, on: Boolean) = on && what == null && SystemClock.elapsedRealtime() - born > GRACE
 
     fun look(c: Context) {
         val app = c.applicationContext; val t = SystemClock.elapsedRealtime(); val access = Player.access != null; val deaf = Listener.connected == null && Allowed.listening(app)

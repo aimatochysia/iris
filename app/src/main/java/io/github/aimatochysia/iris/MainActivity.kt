@@ -57,7 +57,8 @@ class MainActivity : Activity() {
     private val undo = ArrayDeque<String>()
     private var last = ""
     private var show: Gl.Show? = null
-    private var preview: TextureView? = null
+    private var canvas: Surface? = null
+    private lateinit var preview: TextureView
     private lateinit var pages: ScrollView
     private lateinit var tabs: LinearLayout
     private lateinit var bar: LinearLayout
@@ -80,6 +81,9 @@ class MainActivity : Activity() {
         Updates.check(false) { r, _ -> if (r != null && !isDestroyed) offer(r) }
     }
     override fun onPause() { super.onPause(); mark() }
+    // the small copy of the screen would go on drawing behind other apps, and with the screen off
+    override fun onStop() { show?.let(Gl::detach); super.onStop() }
+    override fun onStart() { super.onStart(); val s = show; val c = canvas; if (s != null && c != null) Gl.attach(s, c, preview.width, preview.height) }
 
     // ---- frame: a small copy of this screen, and the page beside or below it
 
@@ -114,10 +118,10 @@ class MainActivity : Activity() {
         t.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             var surface: Surface? = null; var mine: Gl.Show? = null
             override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) {
-                val f = Surface(s); surface = f; mine = Gl.Show(scene, packageName, look.pick, real.density * small, 28 * real.density * small, loop = true); show = mine; Gl.attach(mine!!, f, w, h)
+                val f = Surface(s); surface = f; mine = Gl.Show(scene, packageName, look.pick, real.density * small, 28 * real.density * small, loop = true); show = mine; canvas = f; Gl.attach(mine!!, f, w, h)
             }
             override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) { mine?.let { Gl.resize(it, w, h) } }
-            override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { mine?.let { Gl.detach(it); if (show === it) show = null }; surface?.release(); return true }
+            override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean { mine?.let { Gl.detach(it); if (show === it) { show = null; canvas = null } }; surface?.release(); return true }
             override fun onSurfaceTextureUpdated(s: SurfaceTexture) {}
         }
         holder.addView(screen, LinearLayout.LayoutParams(w.roundToInt(), h.roundToInt()))
@@ -163,8 +167,8 @@ class MainActivity : Activity() {
     // ---- pages
 
     private fun page(top: Boolean = false) {
-        tabs.removeAllViews()
-        Tab.entries.forEach { t -> tabs.addView(k.text(t.label, 15f, if (t == tab) look.on else look.sub, true).apply { gravity = Gravity.CENTER; minHeight = k.dp(48); isSelected = t == tab; background = k.touch(round(if (t == tab) look.pick else 0, 18f), 18f); setOnClickListener { tab = t; page(true) } }, LinearLayout.LayoutParams(0, -2, 1f)) }
+        // a tap would get lost on a tab that is just being replaced
+        if (tabs.tag != tab) { tabs.tag = tab; tabs.removeAllViews(); Tab.entries.forEach { t -> tabs.addView(k.text(t.label, 15f, if (t == tab) look.on else look.sub, true).apply { gravity = Gravity.CENTER; minHeight = k.dp(48); isSelected = t == tab; background = k.touch(round(if (t == tab) look.pick else 0, 18f), 18f); setOnClickListener { tab = t; page(true) } }, LinearLayout.LayoutParams(0, -2, 1f)) } }
         // stays in sight below the scenes, however far down the chosen one is
         bar.removeAllViews(); bar.visibility = if (tab == Tab.SCENES) View.VISIBLE else View.GONE
         if (tab == Tab.SCENES) {
@@ -337,9 +341,10 @@ class MainActivity : Activity() {
             r.addView(k.column().apply { addView(k.text(if (ok == true) "✓  $name" else name, 16f, bold = true)); addView(k.text(about, 15f, look.sub)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = k.dp(12) })
             if (ok != true) r.addView(k.button(label, ok == false) { go() }); addView(k.line())
         }
-        val heard = Allowed.listening(c); val deaf = Health.stuck(c, Listener.connected, heard); val draws = Allowed.access(c); val lost = Health.stuck(c, Player.access, draws); val overlay = Allowed.overlay(c)
+        fun state(): List<Boolean> { val heard = Allowed.listening(c); val draws = Allowed.access(c); return listOf(heard, Health.stuck(Listener.connected, heard), draws, Health.stuck(Player.access, draws)) }
+        val now = state(); val (heard, deaf, draws, lost) = now; val overlay = Allowed.overlay(c)
         // whatever was just switched on may be connected a moment after this page shows
-        val was = listOf(Listener.connected, Player.access); main.postDelayed({ if (!isDestroyed && tab == Tab.SETUP && was != listOf(Listener.connected, Player.access)) page() }, 2500)
+        main.postDelayed({ if (!isDestroyed && tab == Tab.SETUP && state() != now) page() }, 2500)
         step("Notification access", if (deaf) "It is on, but Android has not connected it. Turn it off and on again, or restart the phone." else "Lets Iris see that a notification arrived, and from whom.", heard && !deaf, if (deaf) "Fix" else "Allow") { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         step("Accessibility", if (lost) "It is on, but Android has not connected it. Turn it off and on again." else "Needed for the lock screen and for when the screen is off. Iris only draws and reads no screen content.", draws && !lost, if (lost) "Fix" else "Allow") {
             if (lost && Allowed.secure(c)) { Health.turnOn(c); say("Switched off and on"); main.postDelayed({ if (!isDestroyed && tab == Tab.SETUP) page() }, 3000) } else open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
