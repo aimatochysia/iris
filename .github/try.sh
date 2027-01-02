@@ -7,7 +7,30 @@ set -euo pipefail
 apk=$1 out=$2 api=$3 w=$4 h=$5 dpi=$6
 id=io.github.aimatochysia.iris bad=0 button=
 mkdir -p "$out"
-trap 'rm -f "$out"/ui.*' EXIT
+pics() { rm -f "$out"/ui.*; python3 -m pip install -q --break-system-packages pillow || true; python3 - "$out" "$api" <<'PY2' || true
+import base64, io, os, sys
+from PIL import Image, ImageDraw
+out, api = sys.argv[1], sys.argv[2]
+def put(tag, i, q):
+    b = io.BytesIO(); i.save(b, 'WEBP', quality=q, method=6); d = base64.b64encode(b.getvalue()).decode()
+    for k in range(0, len(d), 4000): print(tag, d[k:k + 4000])
+im = []
+for f in sorted(os.listdir(out)):
+    if not f.endswith('.png'): continue
+    try: i = Image.open(f'{out}/{f}').convert('RGB')
+    except Exception: continue
+    if api in ('34', '35') and f[:-4] in ('02-setup', '03-scenes', '04-edit', '05-edit-more', '06-rules', '09-own-pop-up', '10-home', '11-urgent', '14-screen-off', '23-crash-report-open', '30-locked', '03-use-for-all'): put('PIC ' + f[:-4], i, 90)
+    i.thumbnail((330, 480)); ImageDraw.Draw(i).text((4, i.height - 14), f[:-4], fill=(255, 0, 0)); im.append(i)
+rows = [im[k:k + 8] for k in range(0, len(im), 8)]
+s = Image.new('RGB', (max(sum(i.width + 6 for i in r) for r in rows), sum(max(i.height for i in r) + 6 for r in rows))); y = 0
+for r in rows:
+    x = 0
+    for i in r: s.paste(i, (x, y)); x += i.width + 6
+    y += max(i.height for i in r) + 6
+put('SHEET', s, 72)
+PY2
+}
+trap pics EXIT
 sdk=$ANDROID_HOME; export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
 export ANDROID_AVD_HOME=$(mktemp -d) # avdmanager and the emulator look in different places by default
 
